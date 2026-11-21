@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Reports;
 
+use App\Export\ExportGuard;
 use App\Export\TableExport;
 use App\Http\HttpException;
 use App\Mail\MailService;
@@ -134,44 +135,67 @@ final class ReportsService
         ];
     }
 
-    public function salesLeadsExport(array $scope, string $from, string $to, string $format): array
-    {
-        $report = $this->salesLeads($scope, $from, $to);
+    public function salesLeadsExport(
+        array $scope,
+        string $from,
+        string $to,
+        string $format,
+        int $userId,
+        ?callable $afterGenerate = null
+    ): array {
+        $guard = ExportGuard::fromConfig();
+        $format = TableExport::normalizeFormat($format);
 
-        $sections = [
-            [
-                'title' => 'Запросы (спрос)',
-                'headers' => ['Запрос', 'Количество', 'Без результатов'],
-                'rows' => array_map(static fn (array $row): array => [
-                    (string) $row['query'],
-                    (string) $row['count'],
-                    (string) $row['zero_results'],
-                ], $report['top_queries']),
-            ],
-            [
-                'title' => 'Клиенты',
-                'headers' => ['Клиент', 'Компания', 'Просмотры', 'Поиски', 'Выгрузки', 'Последняя активность'],
-                'rows' => array_map(static fn (array $row): array => [
-                    (string) $row['client_name'],
-                    (string) $row['company'],
-                    (string) $row['views'],
-                    (string) $row['searches'],
-                    (string) $row['exports'],
-                    (string) $row['last_activity_at'],
-                ], $report['clients']),
-            ],
-        ];
+        // Верхняя граница: 20/50/50/30 строк из четырех репозиториев отчёта.
+        return $guard->run(
+            ExportGuard::resourceClass('reports', $format),
+            $userId,
+            150,
+            function () use ($scope, $from, $to, $format, $afterGenerate): array {
+                $report = $this->salesLeads($scope, $from, $to);
 
-        $meta = [
-            'Период: ' . $report['period']['from'] . ' — ' . $report['period']['to'],
-            'Сформировано: ' . date('d.m.Y H:i'),
-        ];
+                $sections = [
+                    [
+                        'title' => 'Запросы (спрос)',
+                        'headers' => ['Запрос', 'Количество', 'Без результатов'],
+                        'rows' => array_map(static fn (array $row): array => [
+                            (string) $row['query'],
+                            (string) $row['count'],
+                            (string) $row['zero_results'],
+                        ], $report['top_queries']),
+                    ],
+                    [
+                        'title' => 'Клиенты',
+                        'headers' => ['Клиент', 'Компания', 'Просмотры', 'Поиски', 'Выгрузки', 'Последняя активность'],
+                        'rows' => array_map(static fn (array $row): array => [
+                            (string) $row['client_name'],
+                            (string) $row['company'],
+                            (string) $row['views'],
+                            (string) $row['searches'],
+                            (string) $row['exports'],
+                            (string) $row['last_activity_at'],
+                        ], $report['clients']),
+                    ],
+                ];
 
-        return TableExport::build(
-            'Целевые продажи ' . $report['period']['from'] . ' — ' . $report['period']['to'],
-            $format,
-            $sections,
-            $meta
+                $meta = [
+                    'Период: ' . $report['period']['from'] . ' — ' . $report['period']['to'],
+                    'Сформировано: ' . date('d.m.Y H:i'),
+                ];
+
+                $file = TableExport::build(
+                    'Целевые продажи ' . $report['period']['from'] . ' — ' . $report['period']['to'],
+                    $format,
+                    $sections,
+                    $meta
+                );
+
+                if ($afterGenerate !== null) {
+                    $afterGenerate($file);
+                }
+
+                return $file;
+            }
         );
     }
 
@@ -265,49 +289,78 @@ final class ReportsService
         ];
     }
 
-    public function warehousesExport(array $scope, string $from, string $to, string $format): array
-    {
-        $report = $this->warehouses($scope, $from, $to);
+    public function warehousesExport(
+        array $scope,
+        string $from,
+        string $to,
+        string $format,
+        int $userId,
+        ?callable $afterGenerate = null
+    ): array {
+        [$fromDate, $toDate] = $this->normalizePeriod($from, $to);
+        [$scopeSql, $scopeParams] = $this->scopeSql($scope);
+        $guard = ExportGuard::fromConfig();
+        $format = TableExport::normalizeFormat($format);
+        $resourceClass = ExportGuard::resourceClass('reports', $format);
 
-        $sections = [
-            [
-                'title' => 'Склады',
-                'headers' => ['Склад', 'Номенклатуры', 'Нулевых', 'Остаток', 'Заявок', 'Клиентов', 'Запрошено'],
-                'rows' => array_map(static fn (array $row): array => [
-                    (string) $row['warehouse_name'],
-                    (string) $row['positions'],
-                    (string) $row['zero_positions'],
-                    self::numberText((float) $row['stock_quantity']),
-                    (string) $row['requests_count'],
-                    (string) $row['clients_count'],
-                    self::numberText((float) $row['requested_quantity']),
-                ], $report['warehouses']),
-            ],
-        ];
+        // Точный count строк «Склады» + верхняя граница top_items (LIMIT 50).
+        $rowCount = $this->reports->warehouseExportRowCount($scopeSql, $scopeParams, $fromDate, $toDate) + 50;
 
-        if ($report['top_items'] !== []) {
-            $sections[] = [
-                'title' => 'Топ номенклатуры по заявкам',
-                'headers' => ['Номенклатура', 'Запрошено', 'Заявок', 'По складам'],
-                'rows' => array_map(static fn (array $row): array => [
-                    (string) $row['name'],
-                    self::numberText((float) $row['total_quantity']),
-                    (string) $row['requests_count'],
-                    implode('; ', array_map(
-                        static fn (array $item): string => $item['warehouse_name'] . ': '
-                            . self::numberText((float) $item['quantity']),
-                        $row['by_warehouse']
-                    )),
-                ], $report['top_items']),
+        return $guard->run($resourceClass, $userId, $rowCount, function () use (
+            $scope,
+            $from,
+            $to,
+            $format,
+            $afterGenerate
+        ): array {
+            $report = $this->warehouses($scope, $from, $to);
+
+            $sections = [
+                [
+                    'title' => 'Склады',
+                    'headers' => ['Склад', 'Номенклатуры', 'Нулевых', 'Остаток', 'Заявок', 'Клиентов', 'Запрошено'],
+                    'rows' => array_map(static fn (array $row): array => [
+                        (string) $row['warehouse_name'],
+                        (string) $row['positions'],
+                        (string) $row['zero_positions'],
+                        self::numberText((float) $row['stock_quantity']),
+                        (string) $row['requests_count'],
+                        (string) $row['clients_count'],
+                        self::numberText((float) $row['requested_quantity']),
+                    ], $report['warehouses']),
+                ],
             ];
-        }
 
-        $meta = [
-            'Период: ' . $report['period']['from'] . ' - ' . $report['period']['to'],
-            'Сформирован: ' . date('d.m.Y H:i'),
-        ];
+            if ($report['top_items'] !== []) {
+                $sections[] = [
+                    'title' => 'Топ номенклатуры по заявкам',
+                    'headers' => ['Номенклатура', 'Запрошено', 'Заявок', 'По складам'],
+                    'rows' => array_map(static fn (array $row): array => [
+                        (string) $row['name'],
+                        self::numberText((float) $row['total_quantity']),
+                        (string) $row['requests_count'],
+                        implode('; ', array_map(
+                            static fn (array $item): string => $item['warehouse_name'] . ': '
+                                . self::numberText((float) $item['quantity']),
+                            $row['by_warehouse']
+                        )),
+                    ], $report['top_items']),
+                ];
+            }
 
-        return TableExport::build('Склады ' . $report['period']['from'], $format, $sections, $meta);
+            $meta = [
+                'Период: ' . $report['period']['from'] . ' - ' . $report['period']['to'],
+                'Сформирован: ' . date('d.m.Y H:i'),
+            ];
+
+            $file = TableExport::build('Склады ' . $report['period']['from'], $format, $sections, $meta);
+
+            if ($afterGenerate !== null) {
+                $afterGenerate($file);
+            }
+
+            return $file;
+        });
     }
 
     private static function numberText(float $value): string
@@ -315,41 +368,65 @@ final class ReportsService
         return rtrim(rtrim(number_format($value, 3, ',', ' '), '0'), ',');
     }
 
-    public function export(array $scope, string $from, string $to, string $format): array
+    public function export(
+        array $scope,
+        string $from,
+        string $to,
+        string $format,
+        int $userId,
+        ?callable $afterGenerate = null
+    ): array
     {
         [$fromDate, $toDate] = $this->normalizePeriod($from, $to);
         [$scopeSql, $scopeParams] = $this->scopeSql($scope);
+        $guard = ExportGuard::fromConfig();
+        $format = TableExport::normalizeFormat($format);
+        $resourceClass = ExportGuard::resourceClass('reports', $format);
+        $fetchLimit = min(20000, $guard->limitFor($resourceClass));
 
-        $rows = $this->reports->exportRows($scopeSql, $scopeParams, $fromDate, $toDate);
+        return $guard->run(
+            $resourceClass,
+            $userId,
+            $this->reports->countExportRows($scopeSql, $scopeParams, $fromDate, $toDate),
+            function () use ($scopeSql, $scopeParams, $fromDate, $toDate, $fetchLimit, $format, $afterGenerate): array {
+                $rows = $this->reports->exportRows($scopeSql, $scopeParams, $fromDate, $toDate, $fetchLimit);
 
-        $sections = [[
-            'title' => 'Заявки',
-            'headers' => [
-                'Номер', 'Создана', 'Статус', 'Приоритет', 'Клиент', 'Менеджер',
-                'Тема', 'Срок', 'Первый ответ', 'Решена', 'Закрыта', 'Просрочена',
-            ],
-            'rows' => array_map(static fn (array $row): array => [
-                (string) $row['number'],
-                (string) $row['created_at'],
-                (string) $row['status_title'],
-                self::PRIORITY_LABELS[(int) $row['priority']] ?? 'Обычный',
-                (string) ($row['client_name'] ?? ''),
-                (string) ($row['manager_name'] ?? ''),
-                (string) $row['subject'],
-                (string) ($row['due_at'] ?? ''),
-                (string) ($row['first_response_at'] ?? ''),
-                (string) ($row['resolved_at'] ?? ''),
-                (string) ($row['closed_at'] ?? ''),
-                (int) $row['is_overdue'] === 1 ? 'да' : 'нет',
-            ], $rows),
-        ]];
+                $sections = [[
+                    'title' => 'Заявки',
+                    'headers' => [
+                        'Номер', 'Создана', 'Статус', 'Приоритет', 'Клиент', 'Менеджер',
+                        'Тема', 'Срок', 'Первый ответ', 'Решена', 'Закрыта', 'Просрочена',
+                    ],
+                    'rows' => array_map(static fn (array $row): array => [
+                        (string) $row['number'],
+                        (string) $row['created_at'],
+                        (string) $row['status_title'],
+                        self::PRIORITY_LABELS[(int) $row['priority']] ?? 'Обычный',
+                        (string) ($row['client_name'] ?? ''),
+                        (string) ($row['manager_name'] ?? ''),
+                        (string) $row['subject'],
+                        (string) ($row['due_at'] ?? ''),
+                        (string) ($row['first_response_at'] ?? ''),
+                        (string) ($row['resolved_at'] ?? ''),
+                        (string) ($row['closed_at'] ?? ''),
+                        (int) $row['is_overdue'] === 1 ? 'да' : 'нет',
+                    ], $rows),
+                ]];
 
-        $meta = [
-            'Период: ' . $fromDate . ' — ' . $toDate,
-            'Сформировано: ' . date('d.m.Y H:i'),
-        ];
+                $meta = [
+                    'Период: ' . $fromDate . ' — ' . $toDate,
+                    'Сформировано: ' . date('d.m.Y H:i'),
+                ];
 
-        return TableExport::build('Заявки ' . $fromDate, $format, $sections, $meta);
+                $file = TableExport::build('Заявки ' . $fromDate, $format, $sections, $meta);
+
+                if ($afterGenerate !== null) {
+                    $afterGenerate($file);
+                }
+
+                return $file;
+            }
+        );
     }
 
     public function buildTextReport(string $type, string $from, string $to): string

@@ -44,7 +44,7 @@ final class SmtpMailer
             fwrite(
                 $socket,
                 $this->headers($from, $fromName, $to, $subject, $attachment, $boundary)
-                . "\r\n"
+                . "\r\n\r\n"
                 . $payload
                 . "\r\n.\r\n"
             );

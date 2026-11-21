@@ -397,6 +397,11 @@ final class StocksRepository
         )->fetchAll() ?: [];
     }
 
+    public function warehousesAdminCount(): int
+    {
+        return (int) Database::pdo()->query('SELECT COUNT(*) FROM stocks')->fetchColumn();
+    }
+
     public function warehouseLevelCount(string $sid): int
     {
         $stmt = Database::pdo()->prepare('SELECT COUNT(*) FROM stock_levels WHERE STOCK_SID = ?');

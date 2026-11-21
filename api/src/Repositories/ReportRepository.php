@@ -302,6 +302,50 @@ final class ReportRepository
         return $stmt->fetchAll() ?: [];
     }
 
+    /**
+     * Точное число строк раздела «Склады» отчёта: уникальные warehouse_id из
+     * warehouseStock() и warehouseRequests(), включая synthetic id=0 для NULL.
+     */
+    public function warehouseExportRowCount(string $scopeSql, array $scopeParams, string $from, string $to): int
+    {
+        $stmt = Database::pdo()->prepare(
+            'SELECT COUNT(*) FROM (
+                SELECT s.ID AS warehouse_id
+                FROM stocks s
+                WHERE s.ACTIVE = \'Y\' AND s.STATUS = \'Y\' AND s.IN_REPORTS = 1
+                UNION
+                SELECT ri.warehouse_id AS warehouse_id
+                FROM request_items ri
+                INNER JOIN requests r ON r.ID = ri.request_id
+                WHERE r.created_at >= ? AND r.created_at < ?' . $scopeSql . '
+            ) AS warehouses'
+        );
+        $stmt->execute(array_merge([$from, $to], $scopeParams));
+
+        return (int) $stmt->fetchColumn();
+    }
+
+    public function warehouseStockCount(): int
+    {
+        return (int) Database::pdo()->query(
+            "SELECT COUNT(*) FROM stocks WHERE ACTIVE = 'Y' AND STATUS = 'Y' AND IN_REPORTS = 1"
+        )->fetchColumn();
+    }
+
+    public function countExportRows(string $scopeSql, array $scopeParams, string $from, string $to): int
+    {
+        $stmt = Database::pdo()->prepare(
+            'SELECT COUNT(*) FROM requests r
+             INNER JOIN request_statuses s ON s.code = r.status_id
+             INNER JOIN users c ON c.ID = r.client_id
+             LEFT JOIN users m ON m.ID = r.manager_id
+             WHERE r.created_at >= ? AND r.created_at < ?' . $scopeSql
+        );
+        $stmt->execute(array_merge([$from, $to], $scopeParams));
+
+        return (int) $stmt->fetchColumn();
+    }
+
     public function warehouseStock(): array
     {
         $stmt = Database::pdo()->query(

@@ -32,10 +32,18 @@ final class RequestController extends ApiController
         $format = (string) $request->queryParam('export', '');
 
         if ($format !== '') {
-            $result = $this->service->export($user, $capabilities, $request->queryAll(), $format);
+            $email = $request->queryParam('email', '') === '1';
+            $emailResult = null;
+            $afterGenerate = $email
+                ? static function (array $file) use (&$emailResult, $user): void {
+                    $emailResult = ExportMailer::send($user, $file);
+                }
+                : null;
 
-            if ($request->queryParam('email', '') === '1') {
-                return Response::ok(ExportMailer::send($user, $result));
+            $result = $this->service->export($user, $capabilities, $request->queryAll(), $format, $afterGenerate);
+
+            if ($email) {
+                return Response::ok($emailResult);
             }
 
             return new DownloadResponse($result['content'], $result['file_name'], $result['mime']);

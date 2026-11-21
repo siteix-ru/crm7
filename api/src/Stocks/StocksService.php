@@ -7,6 +7,7 @@ namespace App\Stocks;
 use App\Audit\AuditService;
 use App\Core\Config;
 use App\Core\Database;
+use App\Export\ExportGuard;
 use App\Core\Logger;
 use App\Export\TableExport;
 use App\Groups\ItemGroupService;
@@ -863,7 +864,14 @@ final class StocksService
         return $filters;
     }
 
-    public function export(array $user, array $capabilities, array $warehouseIds, array $filters, string $format): array
+    public function export(
+        array $user,
+        array $capabilities,
+        array $warehouseIds,
+        array $filters,
+        string $format,
+        ?callable $afterGenerate = null
+    ): array
     {
         $this->requireView($capabilities);
 
@@ -877,6 +885,9 @@ final class StocksService
             $filters['no_group'] = false;
         }
         $format = TableExport::normalizeFormat($format);
+        $guard = ExportGuard::fromConfig();
+        $resourceClass = ExportGuard::resourceClass('stocks', $format);
+        $fetchLimit = min(50000, $guard->limitFor($resourceClass));
 
         $warehouseIds = array_values(array_unique(array_filter(
             array_map('intval', $warehouseIds),
@@ -899,77 +910,93 @@ final class StocksService
 
         $sids = array_map(static fn (array $row): string => (string) $row['SID'], $warehouses);
         $exportPrices = $this->priceContext($user, 0);
-        $rows = $this->stocks->levelsAllMulti($sids, $filters, $exportPrices['type_ids']);
-        $total = count($rows);
+        $rowCount = $this->stocks->levelsCount($sids, $filters);
 
-        $showPrices = $this->prices->enabledForUser($user);
-        $showGroups = $this->groups->enabledForUser($user);
+        return $guard->run($resourceClass, (int) $user['ID'], $rowCount, function () use (
+            $sids,
+            $filters,
+            $exportPrices,
+            $fetchLimit,
+            $warehouses,
+            $warehouseIds,
+            $user,
+            $format,
+            $afterGenerate
+        ): array {
+            $rows = $this->stocks->levelsAllMulti($sids, $filters, $exportPrices['type_ids'], $fetchLimit);
+            $total = count($rows);
 
-        $headers = ['Склад', 'Товар', 'Ед.', 'Остаток на складе'];
+            $showPrices = $this->prices->enabledForUser($user);
+            $showGroups = $this->groups->enabledForUser($user);
 
-        if ($showPrices) {
-            $headers[] = 'Цена';
-        }
+            $headers = ['Склад', 'Товар', 'Ед.', 'Остаток на складе'];
 
-        if ($showGroups) {
-            $headers[] = 'Группа';
-        }
+            if ($showPrices) {
+                $headers[] = 'Цена';
+            }
 
-        $headers[] = 'Описание';
-        $headers[] = 'Актуальность';
+            if ($showGroups) {
+                $headers[] = 'Группа';
+            }
 
-        $section = [
-            'headers' => $headers,
-            'rows' => array_map(static function (array $row) use ($showPrices, $showGroups): array {
-                $cells = [
-                    (string) ($row['stock_name'] ?? ''),
-                    (string) $row['name'],
-                    (string) ($row['unit'] ?? ''),
-                    number_format((float) $row['quantity'], 3, ',', ' '),
-                ];
+            $headers[] = 'Описание';
+            $headers[] = 'Актуальность';
 
-                if ($showPrices) {
-                    $cells[] = $row['price'] !== null ? number_format((float) $row['price'], 2, ',', ' ') : '';
-                }
+            $section = [
+                'headers' => $headers,
+                'rows' => array_map(static function (array $row) use ($showPrices, $showGroups): array {
+                    $cells = [
+                        (string) ($row['stock_name'] ?? ''),
+                        (string) $row['name'],
+                        (string) ($row['unit'] ?? ''),
+                        number_format((float) $row['quantity'], 3, ',', ' '),
+                    ];
 
-                if ($showGroups) {
-                    $cells[] = (string) ($row['group_title'] ?? '');
-                }
+                    if ($showPrices) {
+                        $cells[] = $row['price'] !== null ? number_format((float) $row['price'], 2, ',', ' ') : '';
+                    }
 
-                $cells[] = (string) ($row['description'] ?? '');
-                $cells[] = $row['actual_date'] !== null ? (string) $row['actual_date'] : '';
+                    if ($showGroups) {
+                        $cells[] = (string) ($row['group_title'] ?? '');
+                    }
 
-                return $cells;
-            }, $rows),
-        ];
+                    $cells[] = (string) ($row['description'] ?? '');
+                    $cells[] = $row['actual_date'] !== null ? (string) $row['actual_date'] : '';
 
-        $single = count($warehouses) === 1;
-        $meta = [
-            $single ? 'Склад: ' . (string) $warehouses[0]['NAME'] : 'Складов: ' . count($warehouses),
-            'Номенклатуры: ' . $total,
-            'Фильтр: ' . $this->filterLabel($filters),
-            'Сортировка: ' . $this->sortLabel($filters['sort']),
-            'Сформировано: ' . date('d.m.Y H:i'),
-        ];
+                    return $cells;
+                }, $rows),
+            ];
 
-        $baseName = $single
-            ? 'Остатки ' . (string) $warehouses[0]['NAME'] . ' ' . date('Y-m-d')
-            : 'Остатки по складам ' . date('Y-m-d');
+            $single = count($warehouses) === 1;
+            $meta = [
+                $single ? 'Склад: ' . (string) $warehouses[0]['NAME'] : 'Складов: ' . count($warehouses),
+                'Номенклатуры: ' . $total,
+                'Фильтр: ' . $this->filterLabel($filters),
+                'Сортировка: ' . $this->sortLabel($filters['sort']),
+                'Сформировано: ' . date('d.m.Y H:i'),
+            ];
 
-        $result = TableExport::build($baseName, $format, [$section], $meta);
+            $baseName = $single
+                ? 'Остатки ' . (string) $warehouses[0]['NAME'] . ' ' . date('Y-m-d')
+                : 'Остатки по складам ' . date('Y-m-d');
 
-        $logId = $warehouseIds !== [] ? $warehouseIds[0] : 0;
+            $result = TableExport::build($baseName, $format, [$section], $meta);
+            $logId = $warehouseIds !== [] ? $warehouseIds[0] : 0;
 
-        $this->views->add('stocks', $logId, (int) $user['ID'], 'export', $this->filterLabel($filters), $total);
+            $this->views->add('stocks', $logId, (int) $user['ID'], 'export', $this->filterLabel($filters), $total);
+            $this->audit->log($user, 'stocks.export', 'stocks', $logId, [
+                'rows' => $total,
+                'warehouses' => count($warehouses),
+                'format' => $format,
+                'filters' => $filters,
+            ], null);
 
-        $this->audit->log($user, 'stocks.export', 'stocks', $logId, [
-            'rows' => $total,
-            'warehouses' => count($warehouses),
-            'format' => $format,
-            'filters' => $filters,
-        ], null);
+            if ($afterGenerate !== null) {
+                $afterGenerate($result);
+            }
 
-        return $result;
+            return $result;
+        });
     }
 
     private function filterLabel(array $filters): string
@@ -1825,38 +1852,56 @@ final class StocksService
         return $text === '' ? null : mb_substr($text, 0, $max);
     }
 
-    public function exportWarehouses(array $user, array $capabilities, string $format): array
+    public function exportWarehouses(
+        array $user,
+        array $capabilities,
+        string $format,
+        ?callable $afterGenerate = null
+    ): array
     {
         $this->requireWarehouseEdit($capabilities);
 
         $format = TableExport::normalizeFormat($format);
-        $rows = $this->stocks->warehousesAdmin();
+        $guard = ExportGuard::fromConfig();
 
-        $section = [
-            'headers' => ['Название', 'Адрес', 'Номенклатуры', 'Доступ (пользователей)', 'Остатки на', 'Статус'],
-            'rows' => array_map(static fn (array $row): array => [
-                (string) $row['name'],
-                $row['address'] !== null ? (string) $row['address'] : '',
-                (string) (int) $row['positions'],
-                (string) (int) $row['users'],
-                $row['actual_date'] !== null ? (string) $row['actual_date'] : '',
-                ($row['active'] ?? 'N') === 'Y' ? 'активен' : 'скрыт',
-            ], $rows),
-        ];
+        return $guard->run(
+            ExportGuard::resourceClass('stocks', $format),
+            (int) $user['ID'],
+            $this->stocks->warehousesAdminCount(),
+            function () use ($user, $format, $afterGenerate): array {
+                $rows = $this->stocks->warehousesAdmin();
 
-        $meta = [
-            'Складов: ' . count($rows),
-            'Сформировано: ' . date('d.m.Y H:i'),
-        ];
+                $section = [
+                    'headers' => ['Название', 'Адрес', 'Номенклатуры', 'Доступ (пользователей)', 'Остатки на', 'Статус'],
+                    'rows' => array_map(static fn (array $row): array => [
+                        (string) $row['name'],
+                        $row['address'] !== null ? (string) $row['address'] : '',
+                        (string) (int) $row['positions'],
+                        (string) (int) $row['users'],
+                        $row['actual_date'] !== null ? (string) $row['actual_date'] : '',
+                        ($row['active'] ?? 'N') === 'Y' ? 'активен' : 'скрыт',
+                    ], $rows),
+                ];
 
-        $result = TableExport::build('Склады ' . date('Y-m-d'), $format, [$section], $meta);
+                $meta = [
+                    'Складов: ' . count($rows),
+                    'Сформировано: ' . date('d.m.Y H:i'),
+                ];
 
-        $this->audit->log($user, 'stocks.warehouses.export', 'stocks', null, [
-            'rows' => count($rows),
-            'format' => $format,
-        ], null);
+                $result = TableExport::build('Склады ' . date('Y-m-d'), $format, [$section], $meta);
 
-        return $result;
+                $this->audit->log($user, 'stocks.warehouses.export', 'stocks', null, [
+                    'rows' => count($rows),
+                    'format' => $format,
+                ], null);
+
+                if ($afterGenerate !== null) {
+                    $afterGenerate($result);
+                }
+
+                return $result;
+            }
+        );
     }
 
     public function warehouseCandidates(array $user, array $capabilities, int $id, array $query): array

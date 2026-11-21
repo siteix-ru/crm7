@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Reports;
 
+use App\Export\ExportGuard;
 use App\Export\TableExport;
 use App\Http\HttpException;
 use App\Repositories\MyReportRepository;
@@ -41,63 +42,78 @@ final class MyReportService
         ];
     }
 
-    public function export(array $user, array $filters, string $format): array
+    public function export(array $user, array $filters, string $format, ?callable $afterGenerate = null): array
     {
         $userId = (int) $user['ID'];
         [$fromDate, $toDate] = $this->period($filters);
         $filters = $this->normalizeFilters($filters);
         $detail = ($filters['detail'] ?? '') === 'items' ? 'items' : 'requests';
         $title = $detail === 'items' ? 'Номенклатура заявок' : 'Заявки';
+        $guard = ExportGuard::fromConfig();
+        $format = TableExport::normalizeFormat($format);
+        $resourceClass = ExportGuard::resourceClass('reports', $format);
+        $fetchLimit = $guard->limitFor($resourceClass);
+        $rowCount = $detail === 'items'
+            ? $this->reports->countExportItems($userId, $fromDate, $toDate, $filters)
+            : $this->reports->countExportRequests($userId, $fromDate, $toDate, $filters);
 
-        if ($detail === 'items') {
-            $rows = array_map(static fn (array $row): array => [
-                (string) $row['number'],
-                (string) $row['created_at'],
-                (string) ($row['warehouse_name'] ?? ''),
-                (string) $row['name'],
-                (string) ($row['unit'] ?? ''),
-                number_format((float) $row['quantity'], 3, ',', ' '),
-                (string) $row['status_title'],
-                self::PRIORITY_LABELS[(int) $row['priority']] ?? 'Обычный',
-            ], $this->reports->exportItems($userId, $fromDate, $toDate, $filters));
-
-            $headers = ['Заявка', 'Создана', 'Склад', 'Номенклатура', 'Ед.', 'Количество', 'Статус', 'Приоритет'];
-        } else {
-            $rows = array_map(static fn (array $row): array => [
-                (string) $row['number'],
-                (string) $row['created_at'],
-                (string) $row['status_title'],
-                self::PRIORITY_LABELS[(int) $row['priority']] ?? 'Обычный',
-                (string) $row['subject'],
-                (string) $row['items_count'],
-                (int) $row['is_overdue'] === 1 ? 'да' : 'нет',
-            ], $this->reports->exportRequests($userId, $fromDate, $toDate, $filters));
-
-            $headers = ['Номер', 'Создана', 'Статус', 'Приоритет', 'Тема', 'Номенклатуры', 'Просрочена'];
-        }
-
-        if ($rows === []) {
-            throw new HttpException(422, 'empty_report', 'За выбранный период и фильтры нет данных для отчёта');
-        }
-
-        $sections = [[
-            'title' => $title,
-            'headers' => $headers,
-            'rows' => $rows,
-        ]];
-
-        $meta = [
-            'Период: ' . $fromDate . ' — ' . $toDate,
-            'Фильтр: ' . $this->filterLabel($filters),
-            'Сформировано: ' . date('d.m.Y H:i'),
-        ];
-
-        return TableExport::build(
-            $title . ' ' . $fromDate . ' — ' . $toDate,
+        return $guard->run($resourceClass, $userId, $rowCount, function () use (
+            $userId,
+            $fromDate,
+            $toDate,
+            $filters,
+            $detail,
+            $title,
             $format,
-            $sections,
-            $meta
-        );
+            $fetchLimit,
+            $afterGenerate
+        ): array {
+            if ($detail === 'items') {
+                $data = $this->reports->exportItems($userId, $fromDate, $toDate, $filters, $fetchLimit);
+                $rows = array_map(static fn (array $row): array => [
+                    (string) $row['number'],
+                    (string) $row['created_at'],
+                    (string) ($row['warehouse_name'] ?? ''),
+                    (string) $row['name'],
+                    (string) ($row['unit'] ?? ''),
+                    number_format((float) $row['quantity'], 3, ',', ' '),
+                    (string) $row['status_title'],
+                    self::PRIORITY_LABELS[(int) $row['priority']] ?? 'Обычный',
+                ], $data);
+                $headers = ['Заявка', 'Создана', 'Склад', 'Номенклатура', 'Ед.', 'Количество', 'Статус', 'Приоритет'];
+            } else {
+                $data = $this->reports->exportRequests($userId, $fromDate, $toDate, $filters, $fetchLimit);
+                $rows = array_map(static fn (array $row): array => [
+                    (string) $row['number'],
+                    (string) $row['created_at'],
+                    (string) $row['status_title'],
+                    self::PRIORITY_LABELS[(int) $row['priority']] ?? 'Обычный',
+                    (string) $row['subject'],
+                    (string) $row['items_count'],
+                    (int) $row['is_overdue'] === 1 ? 'да' : 'нет',
+                ], $data);
+                $headers = ['Номер', 'Создана', 'Статус', 'Приоритет', 'Тема', 'Номенклатуры', 'Просрочена'];
+            }
+
+            if ($rows === []) {
+                throw new HttpException(422, 'empty_report', 'За выбранный период и фильтры нет данных для отчёта');
+            }
+
+            $sections = [['title' => $title, 'headers' => $headers, 'rows' => $rows]];
+            $meta = [
+                'Период: ' . $fromDate . ' — ' . $toDate,
+                'Фильтр: ' . $this->filterLabel($filters),
+                'Сформировано: ' . date('d.m.Y H:i'),
+            ];
+
+            $file = TableExport::build($title . ' ' . $fromDate . ' — ' . $toDate, $format, $sections, $meta);
+
+            if ($afterGenerate !== null) {
+                $afterGenerate($file);
+            }
+
+            return $file;
+        });
     }
 
     public static function normalizeFilters(array $input): array

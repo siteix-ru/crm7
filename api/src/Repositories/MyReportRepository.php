@@ -150,7 +150,36 @@ final class MyReportRepository
         ], $stmt->fetchAll() ?: []);
     }
 
-    public function exportRequests(int $userId, string $from, string $to, array $filters): array
+    public function countExportRequests(int $userId, string $from, string $to, array $filters): int
+    {
+        [$where, $params] = $this->requestWhere($userId, $from, $to, $filters);
+
+        $stmt = Database::pdo()->prepare(
+            'SELECT COUNT(*) FROM requests r
+             INNER JOIN request_statuses s ON s.code = r.status_id
+             WHERE ' . $where
+        );
+        $stmt->execute($params);
+
+        return (int) $stmt->fetchColumn();
+    }
+
+    public function countExportItems(int $userId, string $from, string $to, array $filters): int
+    {
+        [$join, $joinParams] = $this->itemJoin($filters);
+        [$where, $whereParams] = $this->requestWhere($userId, $from, $to, $filters, false);
+
+        $stmt = Database::pdo()->prepare(
+            'SELECT COUNT(*) FROM requests r' . $join . '
+             INNER JOIN request_statuses s ON s.code = r.status_id
+             WHERE ' . $where
+        );
+        $stmt->execute(array_merge($joinParams, $whereParams));
+
+        return (int) $stmt->fetchColumn();
+    }
+
+    public function exportRequests(int $userId, string $from, string $to, array $filters, int $limit = 5000): array
     {
         [$where, $params] = $this->requestWhere($userId, $from, $to, $filters);
 
@@ -162,14 +191,14 @@ final class MyReportRepository
              INNER JOIN request_statuses s ON s.code = r.status_id
              WHERE ' . $where . '
              ORDER BY r.created_at DESC, r.ID DESC
-             LIMIT 5000'
+             LIMIT ' . max(1, min(5000, $limit))
         );
         $stmt->execute($params);
 
         return $stmt->fetchAll() ?: [];
     }
 
-    public function exportItems(int $userId, string $from, string $to, array $filters): array
+    public function exportItems(int $userId, string $from, string $to, array $filters, int $limit = 10000): array
     {
         $joinParams = [];
         $join = ' INNER JOIN request_items ri ON ri.request_id = r.ID';
@@ -193,7 +222,7 @@ final class MyReportRepository
              INNER JOIN request_statuses s ON s.code = r.status_id
              WHERE ' . $where . '
              ORDER BY r.created_at DESC, ri.ID ASC
-             LIMIT 10000'
+             LIMIT ' . max(1, min(10000, $limit))
         );
         $stmt->execute(array_merge($joinParams, $whereParams));
 

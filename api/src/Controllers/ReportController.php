@@ -47,18 +47,18 @@ final class ReportController extends ApiController
         [$user, $capabilities] = $this->context($request);
         $this->requireReports($capabilities);
 
-        $result = $this->service->salesLeadsExport(
-            ReportsService::scopeFor($user, $capabilities),
-            $request->queryParam('from'),
-            $request->queryParam('to'),
-            (string) $request->queryParam('format', 'csv')
+        return $this->exportResponse(
+            $request,
+            $user,
+            fn(?callable $after): array => $this->service->salesLeadsExport(
+                ReportsService::scopeFor($user, $capabilities),
+                $request->queryParam('from'),
+                $request->queryParam('to'),
+                (string) $request->queryParam('format', 'csv'),
+                (int) $user['ID'],
+                $after
+            )
         );
-
-        if ($request->queryParam('email', '') === '1') {
-            return Response::ok(ExportMailer::send($user, $result));
-        }
-
-        return new DownloadResponse($result['content'], $result['file_name'], $result['mime']);
     }
 
     public function warehouses(Request $request): Response
@@ -78,18 +78,18 @@ final class ReportController extends ApiController
         [$user, $capabilities] = $this->context($request);
         $this->requireReports($capabilities);
 
-        $result = $this->service->warehousesExport(
-            ReportsService::scopeFor($user, $capabilities),
-            $request->queryParam('from'),
-            $request->queryParam('to'),
-            (string) $request->queryParam('format', 'csv')
+        return $this->exportResponse(
+            $request,
+            $user,
+            fn(?callable $after): array => $this->service->warehousesExport(
+                ReportsService::scopeFor($user, $capabilities),
+                $request->queryParam('from'),
+                $request->queryParam('to'),
+                (string) $request->queryParam('format', 'csv'),
+                (int) $user['ID'],
+                $after
+            )
         );
-
-        if ($request->queryParam('email', '') === '1') {
-            return Response::ok(ExportMailer::send($user, $result));
-        }
-
-        return new DownloadResponse($result['content'], $result['file_name'], $result['mime']);
     }
 
     public function export(Request $request): Response|DownloadResponse
@@ -97,15 +97,35 @@ final class ReportController extends ApiController
         [$user, $capabilities] = $this->context($request);
         $this->requireReports($capabilities);
 
-        $result = $this->service->export(
-            ReportsService::scopeFor($user, $capabilities),
-            $request->queryParam('from'),
-            $request->queryParam('to'),
-            (string) $request->queryParam('format', 'csv')
+        return $this->exportResponse(
+            $request,
+            $user,
+            fn(?callable $after): array => $this->service->export(
+                ReportsService::scopeFor($user, $capabilities),
+                $request->queryParam('from'),
+                $request->queryParam('to'),
+                (string) $request->queryParam('format', 'csv'),
+                (int) $user['ID'],
+                $after
+            )
         );
+    }
 
-        if ($request->queryParam('email', '') === '1') {
-            return Response::ok(ExportMailer::send($user, $result));
+    /** @param callable(?callable):array $produce */
+    private function exportResponse(Request $request, array $user, callable $produce): Response|DownloadResponse
+    {
+        $email = $request->queryParam('email', '') === '1';
+        $emailResult = null;
+        $afterGenerate = $email
+            ? static function (array $file) use (&$emailResult, $user): void {
+                $emailResult = ExportMailer::send($user, $file);
+            }
+            : null;
+
+        $result = $produce($afterGenerate);
+
+        if ($email) {
+            return Response::ok($emailResult);
         }
 
         return new DownloadResponse($result['content'], $result['file_name'], $result['mime']);

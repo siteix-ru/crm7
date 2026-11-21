@@ -9,6 +9,7 @@ use App\Clients\ClientProvisioningService;
 use App\Chat\ChatService;
 use App\Core\Config;
 use App\Core\Database;
+use App\Export\ExportGuard;
 use App\Core\RateLimiter;
 use App\Export\TableExport;
 use App\Http\HttpException;
@@ -324,50 +325,64 @@ final class RequestService
         ];
     }
 
-    public function export(array $user, array $capabilities, array $filters, string $format): array
-    {
+    public function export(
+        array $user,
+        array $capabilities,
+        array $filters,
+        string $format,
+        ?callable $afterGenerate = null
+    ): array {
         $format = TableExport::normalizeFormat($format);
+        $listFilters = $this->listFilters($filters, $user);
+        $scope = $this->scopeFor($user, $capabilities);
+        $guard = ExportGuard::fromConfig();
+        $resourceClass = ExportGuard::resourceClass('requests', $format);
+        $fetchLimit = min(100000, $guard->limitFor($resourceClass));
 
-        $result = $this->requests->list(
-            $this->listFilters($filters, $user),
-            $this->scopeFor($user, $capabilities),
-            1,
-            100000
-        );
+        // Count с тем же scope: LIMIT 1 не материализует строки экспорта.
+        $rowCount = $this->requests->list($listFilters, $scope, 1, 1)['total'];
 
-        $rows = array_map(static fn (array $row): array => [
-            (string) ($row['number'] ?? ''),
-            (string) ($row['status_title'] ?? ''),
-            (string) ($row['subject'] ?? ''),
-            (string) ($row['client_name'] ?? ''),
-            $row['manager_name'] !== null ? (string) $row['manager_name'] : '',
-            (string) (int) ($row['items_count'] ?? 0),
-            $row['created_at'] !== null ? (string) $row['created_at'] : '',
-            $row['due_at'] !== null ? (string) $row['due_at'] : '',
-            (int) ($row['is_overdue'] ?? 0) === 1 ? 'Да' : 'Нет',
-        ], $result['items']);
+        return $guard->run($resourceClass, (int) $user['ID'], $rowCount, function () use (
+            $listFilters,
+            $scope,
+            $fetchLimit,
+            $format,
+            $afterGenerate
+        ): array {
+            $result = $this->requests->list($listFilters, $scope, 1, $fetchLimit);
 
-        $section = [
-            'headers' => [
-                'Номер',
-                'Статус',
-                'Тема',
-                'Клиент',
-                'Менеджер',
-                'Номенклатуры',
-                'Создана',
-                'Срок',
-                'Просрочена',
-            ],
-            'rows' => $rows,
-        ];
+            $rows = array_map(static fn (array $row): array => [
+                (string) ($row['number'] ?? ''),
+                (string) ($row['status_title'] ?? ''),
+                (string) ($row['subject'] ?? ''),
+                (string) ($row['client_name'] ?? ''),
+                $row['manager_name'] !== null ? (string) $row['manager_name'] : '',
+                (string) (int) ($row['items_count'] ?? 0),
+                $row['created_at'] !== null ? (string) $row['created_at'] : '',
+                $row['due_at'] !== null ? (string) $row['due_at'] : '',
+                (int) ($row['is_overdue'] ?? 0) === 1 ? 'Да' : 'Нет',
+            ], $result['items']);
 
-        $meta = [
-            'Заявок: ' . count($rows),
-            'Сформирован: ' . date('d.m.Y H:i'),
-        ];
+            $section = [
+                'headers' => [
+                    'Номер', 'Статус', 'Тема', 'Клиент', 'Менеджер',
+                    'Номенклатуры', 'Создана', 'Срок', 'Просрочена',
+                ],
+                'rows' => $rows,
+            ];
+            $meta = [
+                'Заявок: ' . count($rows),
+                'Сформирован: ' . date('d.m.Y H:i'),
+            ];
 
-        return TableExport::build('Заявки ' . date('Y-m-d'), $format, [$section], $meta);
+            $file = TableExport::build('Заявки ' . date('Y-m-d'), $format, [$section], $meta);
+
+            if ($afterGenerate !== null) {
+                $afterGenerate($file);
+            }
+
+            return $file;
+        });
     }
 
     private function listFilters(array $filters, array $user): array

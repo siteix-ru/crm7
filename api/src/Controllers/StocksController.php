@@ -29,10 +29,18 @@ final class StocksController extends ApiController
         $format = (string) $request->queryParam('export', '');
 
         if ($format !== '') {
-            $result = $this->service->exportWarehouses($user, $capabilities, $format);
+            $email = $request->queryParam('email', '') === '1';
+            $emailResult = null;
+            $afterGenerate = $email
+                ? static function (array $file) use (&$emailResult, $user): void {
+                    $emailResult = ExportMailer::send($user, $file);
+                }
+                : null;
 
-            if ($request->queryParam('email', '') === '1') {
-                return Response::ok(ExportMailer::send($user, $result));
+            $result = $this->service->exportWarehouses($user, $capabilities, $format, $afterGenerate);
+
+            if ($email) {
+                return Response::ok($emailResult);
             }
 
             return new DownloadResponse($result['content'], $result['file_name'], $result['mime']);
@@ -138,16 +146,25 @@ final class StocksController extends ApiController
         [$user, $capabilities] = $this->context($request);
         $this->requireStocksView($capabilities);
 
+        $email = $request->queryParam('email', '') === '1';
+        $emailResult = null;
+        $afterGenerate = $email
+            ? static function (array $file) use (&$emailResult, $user): void {
+                $emailResult = ExportMailer::send($user, $file);
+            }
+            : null;
+
         $result = $this->service->export(
             $user,
             $capabilities,
             $this->warehouseIds($request),
             $this->filters($request),
-            (string) $request->queryParam('format', 'csv')
+            (string) $request->queryParam('format', 'csv'),
+            $afterGenerate
         );
 
-        if ($request->queryParam('email', '') === '1') {
-            return Response::ok(ExportMailer::send($user, $result));
+        if ($email) {
+            return Response::ok($emailResult);
         }
 
         return new DownloadResponse($result['content'], $result['file_name'], $result['mime']);

@@ -28,14 +28,23 @@ final class MyReportController extends ApiController
     {
         [$user] = $this->context($request);
 
+        $email = $request->queryParam('email', '') === '1';
+        $emailResult = null;
+        $afterGenerate = $email
+            ? static function (array $file) use (&$emailResult, $user): void {
+                $emailResult = ExportMailer::send($user, $file);
+            }
+            : null;
+
         $result = $this->service->export(
             $user,
             $this->filters($request),
-            (string) $request->queryParam('format', 'csv')
+            (string) $request->queryParam('format', 'csv'),
+            $afterGenerate
         );
 
-        if ($request->queryParam('email', '') === '1') {
-            return Response::ok(ExportMailer::send($user, $result));
+        if ($email) {
+            return Response::ok($emailResult);
         }
 
         return new DownloadResponse($result['content'], $result['file_name'], $result['mime']);
