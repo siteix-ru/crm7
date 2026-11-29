@@ -62,22 +62,25 @@ ssh crm7-server "cd /srv/projects/crm7-test && docker compose logs --tail=100 ph
 | crm7 | `siteix-ru/crm7` (`master`) | `C:\AI_Proects\crm7` |
 | GlowCRM | `siteix-ru/glowcrm` | `C:\AI_Proects\GlowCRM` |
 
-## Версии стендов crm7 (на 29 ноября 2026)
+## Версии стендов crm7 (на 30 ноября 2026)
 
 | Стенд | `CRM7_VERSION` в `.env` | Образ в контейнерах |
 | --- | --- | --- |
 | `crm7-k` | `1.8.17` | `crm7-app/web:1.8.17` (= `sha-372d6b3`) |
-| `crm7-test` | `sha-5fb1a20` | `crm7-app/web:sha-5fb1a20` |
+| `crm7-test` | `sha-22b3cf2` | `crm7-app/web:sha-22b3cf2` |
 | `crm7-demo` | `1.8.17` | `crm7-app/web:1.8.17` (те же digest) |
 
-`crm7-test` обновлён 29 ноября 2026 вручную: `build_images.py --skip-build --push`
-и `release_crm7.py --env test --tag sha-5fb1a20` (ветка
-`feature/stage-3.4.5-security-access-hardening`: REQ-CARD после аудита — меню разделов и действий,
-три модалки мета-полей, единые пустые состояния, сортировка через общий `SortDialog`, партийные
-операции в одном окне; плюс правки чата, корзины, настроек организации и фото).
+`crm7-test` обновлён 30 ноября 2026 вручную: `build_images.py --skip-build --push`
+и `release_crm7.py --env test --tag sha-22b3cf2` (ветка
+`feature/stage-3.4.5-security-access-hardening`: REQ-CARD — логика мета-модалок и меню, deep-link
+вкладок, единый контрол количества, токенизация размеров, исправления контраста и ARIA,
+обновлённые e2e и документация).
 Миграций к применению не было (`applied 93, pending 0`), health `ok`/`database ok`.
-Предыдущие обновления того же дня: `sha-5979bef` (REQ-CARD, чат, корзина, настройки организации,
-миграция `092_chat_edit_delete.sql`) и `sha-2f9bc8e` (эталонная модалка «Вид» и фото в `Stocks`).
+Предыдущие обновления 29 ноября: `sha-5fb1a20` (REQ-CARD после аудита — меню разделов и действий,
+три модалки мета-полей, единые пустые состояния, сортировка через общий `SortDialog`, партийные
+операции в одном окне; плюс правки чата, корзины, настроек организации и фото), `sha-5979bef`
+(REQ-CARD, чат, корзина, настройки организации, миграция `092_chat_edit_delete.sql`) и
+`sha-2f9bc8e` (эталонная модалка «Вид» и фото в `Stocks`).
 Предыдущие версии за тот же день: `sha-d6b7c97` (волна 3 — `Stocks`/`StockLots`),
 `sha-8a3aa78` (волны 1–2) и `sha-8cc12e3` (навигация 2.0 и эталон CLI-LIST).
 Миграций к применению не было, health `ok`/`database ok`.
