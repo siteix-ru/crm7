@@ -671,10 +671,8 @@ final class StocksService
         $previewPath = Storage::allocate('item-photos', $extension);
         ImageProcessor::save($previewImage, Storage::absolute($previewPath), $mime);
 
-        imagedestroy($source);
-        imagedestroy($maxImage);
-        imagedestroy($cardImage);
-        imagedestroy($previewImage);
+        // imagedestroy() не делает ничего с PHP 8.0 и объявлен deprecated в 8.5 —
+        // его вывод ломает JSON-ответ загрузки фото.
 
         $storedSize = (int) (@filesize(Storage::absolute($maxPath)) ?: $size);
 

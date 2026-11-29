@@ -227,7 +227,8 @@
       composition: composition.map((row) => [
         row.item_sid,
         compositionEdits[row.item_sid] ?? ''
-      ])
+      ]),
+      photos: [pendingPhotos.length, [...pendingPhotoDeletes].sort((a, b) => a - b)]
     });
   }
 
@@ -291,6 +292,7 @@
 
   let photos = $state<StockPhoto[]>([]);
   let pendingPhotos = $state<PendingPhoto[]>([]);
+  let pendingPhotoDeletes = $state<number[]>([]);
   let photoUrls = $state<Record<number, string | null>>({});
   let photoBusy = $state(false);
   let photoError = $state('');
@@ -300,12 +302,14 @@
   let maxUrls = $state<Record<number, string | null>>({});
 
   const galleryPhotos = $derived<GalleryPhoto[]>([
-    ...photos.map((photo) => ({
-      key: `s${photo.id}`,
-      url: photoUrls[photo.id] ?? null,
-      serverId: photo.id,
-      pendingIndex: null
-    })),
+    ...photos
+      .filter((photo) => !pendingPhotoDeletes.includes(photo.id))
+      .map((photo) => ({
+        key: `s${photo.id}`,
+        url: photoUrls[photo.id] ?? null,
+        serverId: photo.id,
+        pendingIndex: null
+      })),
     ...pendingPhotos.map((photo, index) => ({
       key: `p${index}`,
       url: photo.url,
@@ -372,7 +376,9 @@
 
   function removeGalleryPhoto(photo: GalleryPhoto): void {
     if (photo.serverId !== null) {
-      void removePhoto(photo.serverId);
+      // Удаление серверного фото тоже вступает в силу только после «Сохранить».
+      pendingPhotoDeletes = [...new Set([...pendingPhotoDeletes, photo.serverId])];
+      photoError = '';
     } else if (photo.pendingIndex !== null) {
       removePendingPhoto(photo.pendingIndex);
     }
@@ -495,46 +501,75 @@
       return;
     }
 
-    const prepared = await compressImage(file, { maxSize: 1600 });
-
-    if (isNew) {
-      if (photos.length + pendingPhotos.length >= MAX_PHOTOS) {
-        return;
-      }
-
-      pendingPhotos = [...pendingPhotos, { file: prepared, url: URL.createObjectURL(prepared) }];
-      return;
-    }
-
-    if (id <= 0) {
-      return;
-    }
-
     photoBusy = true;
     photoError = '';
 
     try {
-      const result = await uploadItemPhoto(id, prepared);
-      photos = result.photos;
-      await loadPhotoUrls();
-    } catch (cause) {
-      photoError = cause instanceof ApiError ? cause.message : 'Не удалось загрузить фото';
+      const prepared = await compressImage(file, { maxSize: 1600 });
+      const kept = photos.length - pendingPhotoDeletes.length;
+
+      // Фото — часть черновика: на сервер уходят только по кнопке «Сохранить».
+      if (kept + pendingPhotos.length >= MAX_PHOTOS) {
+        photoError = `Можно добавить не больше ${MAX_PHOTOS} фото`;
+        return;
+      }
+
+      pendingPhotos = [...pendingPhotos, { file: prepared, url: URL.createObjectURL(prepared) }];
+    } catch {
+      photoError = 'Не удалось подготовить фото';
     } finally {
       photoBusy = false;
     }
   }
 
-  async function removePhoto(photoId: number): Promise<void> {
+  /** Применяет отложенные изменения фото. Вызывается только при сохранении карточки. */
+  async function commitPhotoDraft(itemId: number): Promise<boolean> {
+    if (pendingPhotoDeletes.length === 0 && pendingPhotos.length === 0) {
+      return true;
+    }
+
     photoBusy = true;
     photoError = '';
+    const failedDeletes: number[] = [];
+    const failedUploads: PendingPhoto[] = [];
 
     try {
-      const result = await deleteItemPhoto(photoId);
-      photos = result.photos;
-      invalidateItemPhoto(photoId);
-      delete photoUrls[photoId];
+      for (const photoId of pendingPhotoDeletes) {
+        try {
+          await deleteItemPhoto(photoId);
+          invalidateItemPhoto(photoId);
+          delete photoUrls[photoId];
+          delete maxUrls[photoId];
+        } catch {
+          failedDeletes.push(photoId);
+        }
+      }
+
+      for (const pending of pendingPhotos) {
+        try {
+          await uploadItemPhoto(itemId, pending.file);
+          URL.revokeObjectURL(pending.url);
+        } catch {
+          failedUploads.push(pending);
+        }
+      }
+
+      const fresh = await getStockLevel(itemId);
+      photos = fresh.item.photos ?? [];
+      await loadPhotoUrls();
+
+      pendingPhotoDeletes = failedDeletes;
+      pendingPhotos = failedUploads;
+
+      if (failedDeletes.length > 0 || failedUploads.length > 0) {
+        photoError = 'Часть фото не удалось сохранить — повторите сохранение';
+        return false;
+      }
+
+      return true;
     } catch (cause) {
-      photoError = cause instanceof ApiError ? cause.message : 'Не удалось удалить фото';
+      photoError = cause instanceof ApiError ? cause.message : 'Не удалось сохранить фото';
+      return false;
     } finally {
       photoBusy = false;
     }
@@ -793,19 +828,7 @@
         const result = await createStockItem(warehouseId, payload);
         const newId = result.item.id;
 
-        for (const pending of pendingPhotos) {
-          try {
-            await uploadItemPhoto(newId, pending.file);
-          } catch {
-            // фото можно добавить позже в карточке номенклатуры
-          }
-        }
-
-        for (const pending of pendingPhotos) {
-          URL.revokeObjectURL(pending.url);
-        }
-
-        pendingPhotos = [];
+        await commitPhotoDraft(newId);
         router.navigate(`/stocks/items/${newId}/edit`);
         return;
       }
@@ -821,8 +844,9 @@
         warehousePrices = buildWarehousePrices(result.item);
       }
 
+      const photosSaved = await commitPhotoDraft(id);
       baseline = editSnapshot();
-      message = 'Изменения сохранены';
+      message = photosSaved ? 'Изменения сохранены' : 'Изменения сохранены, фото — частично';
     } catch (cause) {
       error = cause instanceof ApiError ? cause.message : 'Не удалось сохранить номенклатуру';
     } finally {
@@ -971,7 +995,10 @@
         {#if isNew}
           <p class="hint">Фото можно добавить сейчас — они загрузятся после создания номенклатуры.</p>
         {:else}
-          <p class="hint">До {MAX_PHOTOS} фото. Форматы: jpg, png, webp. Размер до 5 МБ.</p>
+          <p class="hint">
+            До {MAX_PHOTOS} фото. Форматы: jpg, png, webp. Размер до 5 МБ.
+            Новые и удалённые фото применяются кнопкой «Сохранить».
+          </p>
         {/if}
 
         {#if photoError}

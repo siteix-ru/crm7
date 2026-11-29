@@ -62,17 +62,17 @@
 
 <section class="page">
   <PageToolbar
-    title="Типы складов"
-    description="Тип склада определяет его назначение и использование в остатках и заказах."
-    actionsLabel="Действия с типами складов"
+    title="Типы номенклатуры"
+    description="Тип номенклатуры определяет её назначение и использование в остатках и заявках."
+    actionsLabel="Действия с типами номенклатуры"
   >
     {#snippet actions()}
       <ToolbarMenu
-        label="Действия с типами складов"
+        label="Действия с типами номенклатуры"
         items={[
           {
             id: 'create',
-            label: 'Добавить тип склада',
+            label: 'Добавить тип номенклатуры',
             icon: 'plus',
             onclick: () => router.navigate('/stocks/types/new')
           }

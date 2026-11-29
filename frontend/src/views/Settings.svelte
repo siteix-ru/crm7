@@ -12,7 +12,6 @@
     listTemplates,
     saveDatabaseSettings,
     saveEmailSettings,
-    saveSystemSettings,
     saveTemplate,
     sendTestEmail,
     testDatabaseSettings,
@@ -77,14 +76,6 @@
 
   let system = $state<SystemSettings | null>(null);
   let mailEnabled = $state(true);
-  let appTitle = $state('CRM7');
-  let appDescription = $state('');
-  let organization = $state('');
-  let legalAddress = $state('');
-  let requisites = $state('');
-  let contactEmail = $state('');
-  let contactPhone = $state('');
-  let responsible = $state('');
 
   let db = $state<DatabaseSettings | null>(null);
   let dbPort = $state('3306');
@@ -117,7 +108,6 @@
   type MailTab = 'smtp' | 'templates' | 'schedules' | 'queue';
 
   const settingsTabs: { code: SettingsTab; title: string; icon: string }[] = [
-    { code: 'general', title: 'Общие', icon: 'settings' },
     { code: 'modules', title: 'Модули', icon: 'types' },
     { code: 'mail', title: 'Почта', icon: 'mail' },
     { code: 'messengers', title: 'Мессенджеры', icon: 'send' },
@@ -223,6 +213,12 @@
     const firstSection = visibleSettingsTabs[0]?.code;
 
     if (!firstSection) {
+      return;
+    }
+
+    // Легаси-ссылки на бывший таб «Общие» ведут на отдельную страницу.
+    if (settingsRoute.section === 'general') {
+      router.navigate('/organization', true);
       return;
     }
 
@@ -389,14 +385,6 @@
       if (canSettings) {
         system = await getSystemSettings();
         mailEnabled = system.mail_enabled;
-        appTitle = system.app_title;
-        appDescription = system.app_description;
-        organization = system.organization;
-        legalAddress = system.legal_address;
-        requisites = system.requisites;
-        contactEmail = system.contact_email;
-        contactPhone = system.contact_phone;
-        responsible = system.responsible;
 
         if (auth.can('roles.manage')) {
           db = await getDatabaseSettings();
@@ -539,41 +527,6 @@
     templateSubject = template.subject;
     templateBody = template.body;
   }
-
-async function saveSystem(): Promise<void> {
-  busy = true;
-  error = '';
-  notice = '';
-
-  try {
-    system = await saveSystemSettings({
-      app_title: appTitle,
-      app_description: appDescription,
-      organization,
-      legal_address: legalAddress,
-      requisites,
-      contact_email: contactEmail,
-      contact_phone: contactPhone,
-      responsible,
-    });
-
-    mailEnabled = system.mail_enabled;
-    appTitle = system.app_title;
-    appDescription = system.app_description;
-    organization = system.organization;
-    legalAddress = system.legal_address;
-    requisites = system.requisites;
-    contactEmail = system.contact_email;
-    contactPhone = system.contact_phone;
-    responsible = system.responsible;
-    await appSettings.load();
-    notice = 'Настройки системы сохранены';
-  } catch (cause) {
-    error = cause instanceof ApiError ? cause.message : 'Не удалось сохранить настройки';
-  } finally {
-    busy = false;
-  }
-}
 
 async function saveSettings(): Promise<void> {
   if (!settings) return;
@@ -1225,55 +1178,6 @@ async function saveSettings(): Promise<void> {
       <p class="hint">
         Письма уходят через очередь: cron-задача <code>php api/bin/cron.php</code> раз в минуту.
       </p>
-      </div>
-    {/if}
-
-    {#if tab === 'general'}
-      <div class="card">
-        <h2>Брендинг и реквизиты</h2>
-
-        <h3>Оформление</h3>
-        <div class="grid">
-          <Input label="Название CRM (в шапке и на входе)" bind:value={appTitle} placeholder="CRM7" />
-        </div>
-
-        <label class="field">
-          <span class="label">Описание системы (подсказка при наведении на логотип и название)</span>
-          <textarea
-            bind:value={appDescription}
-            rows="3"
-            maxlength="300"
-            placeholder="Кратко о системе и её назначении"
-          ></textarea>
-        </label>
-
-        <h3>Реквизиты для документов</h3>
-
-        <div class="grid">
-          <Input label="Наименование организации" bind:value={organization} />
-          <Input label="E-mail" type="email" bind:value={contactEmail} />
-          <Input label="Телефон" type="tel" bind:value={contactPhone} />
-          <Input label="Реквизиты (ИНН, ОГРН и др.)" bind:value={requisites} />
-        </div>
-
-        <label class="field">
-          <span class="label">Адрес</span>
-          <textarea bind:value={legalAddress} rows="2" maxlength="500"></textarea>
-        </label>
-
-        <label class="field">
-          <span class="label">ФИО, должность и контакты руководителя и ответственного за работу сайта</span>
-          <textarea bind:value={responsible} rows="3" maxlength="500"></textarea>
-        </label>
-
-        <p class="hint">
-          Эти данные подставляются в политику обработки персональных данных, согласие и другие
-          юридические документы вместо полей в квадратных скобках.
-        </p>
-
-        <div class="actions">
-          <Button loading={busy} onclick={() => void saveSystem()}>Сохранить</Button>
-        </div>
       </div>
     {/if}
 

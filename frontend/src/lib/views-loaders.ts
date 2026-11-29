@@ -35,6 +35,7 @@ export const views = {
   notifications: () => import('../views/Notifications.svelte'),
   reports: () => import('../views/Reports.svelte'),
   settings: () => import('../views/Settings.svelte'),
+  organizationSettings: () => import('../views/OrganizationSettings.svelte'),
   profile: () => import('../views/Profile.svelte'),
   myReports: () => import('../views/MyReports.svelte'),
   about: () => import('../views/About.svelte')

@@ -47,6 +47,25 @@ export function sendMessage(
   });
 }
 
+export function editChatMessage(
+  id: number,
+  body: string
+): Promise<{ id: number; body: string; edited_at: string }> {
+  return apiRequest(`/chat/messages/${id}`, {
+    method: 'PATCH',
+    auth: true,
+    body: { body }
+  });
+}
+
+export function deleteChatMessage(id: number): Promise<{ deleted: boolean }> {
+  return apiRequest(`/chat/messages/${id}`, { method: 'DELETE', auth: true });
+}
+
+export function deleteChatAttachment(id: number): Promise<{ deleted: boolean }> {
+  return apiRequest(`/chat/attachments/${id}`, { method: 'DELETE', auth: true });
+}
+
 export function uploadChatAttachment(threadId: number, file: File): Promise<ChatAttachment> {
   const form = new FormData();
   form.append('file', file);

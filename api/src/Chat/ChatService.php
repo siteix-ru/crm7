@@ -6,13 +6,16 @@ namespace App\Chat;
 
 use App\Attachments\AttachmentService;
 use App\Clients\ClientManagerService;
+use App\Core\Database;
 use App\Core\RateLimiter;
 use App\Http\HttpException;
 use App\Notifications\NotificationService;
 use App\Repositories\ChatRepository;
 use App\Repositories\RequestRepository;
+use App\Repositories\SettingsRepository;
 use App\Repositories\SubstitutionRepository;
 use App\Repositories\UserRepository;
+use App\Support\EditWindowProvider;
 use App\Support\Storage;
 
 final class ChatService
@@ -25,7 +28,8 @@ final class ChatService
         private readonly ClientManagerService $clientManagers = new ClientManagerService(),
         private readonly SubstitutionRepository $substitutions = new SubstitutionRepository(),
         private readonly NotificationService $notifications = new NotificationService(),
-        private readonly RequestRepository $requests = new RequestRepository()
+        private readonly RequestRepository $requests = new RequestRepository(),
+        private readonly EditWindowProvider $settings = new SettingsRepository()
     ) {
     }
 
@@ -76,32 +80,193 @@ final class ChatService
         $thread = $this->requireThread($threadId);
         $this->assertCanView($user, $capabilities, $thread);
 
-        $rows = $this->chat->messages($threadId, $afterId, 200, $requestId);
+        $window = $this->editWindowMinutes();
+        $rows = $this->chat->messages($threadId, $afterId, 200, $requestId, $window);
         $attachments = $this->chat->attachmentsForMessages(array_map(
             static fn (array $row): int => (int) $row['id'],
             $rows
         ));
 
-        $items = array_map(fn (array $row): array => [
-            'id' => (int) $row['id'],
-            'body' => (string) $row['body'],
-            'created_at' => (string) $row['created_at'],
-            'user' => [
-                'id' => (int) $row['user_id'],
-                'name' => (string) $row['user_name'],
-                'level' => (int) $row['user_level'],
-            ],
-            'request' => ($row['request_id'] ?? null) !== null
-                ? [
-                    'id' => (int) $row['request_id'],
-                    'number' => (string) ($row['request_number'] ?? ''),
-                ]
-                : null,
-            'is_mine' => (int) $row['user_id'] === (int) $user['ID'],
-            'attachments' => $attachments[(int) $row['id']] ?? [],
-        ], $rows);
+        $items = array_map(function (array $row) use ($attachments, $user, $window): array {
+            $isMine = (int) $row['user_id'] === (int) $user['ID'];
+            // Окно считает БД — не зависит от таймзоны PHP.
+            $withinWindow = $window > 0 && (bool) ($row['in_window'] ?? false);
+            $messageId = (int) $row['id'];
+            $messageAttachments = array_map(
+                static fn (array $attachment): array => [
+                    ...$attachment,
+                    'can_delete' => $isMine && $withinWindow,
+                ],
+                $attachments[$messageId] ?? []
+            );
+
+            return [
+                'id' => $messageId,
+                'body' => (string) $row['body'],
+                'created_at' => (string) $row['created_at'],
+                'edited_at' => ($row['edited_at'] ?? null) !== null ? (string) $row['edited_at'] : null,
+                'user' => [
+                    'id' => (int) $row['user_id'],
+                    'name' => (string) $row['user_name'],
+                    'level' => (int) $row['user_level'],
+                ],
+                'request' => ($row['request_id'] ?? null) !== null
+                    ? [
+                        'id' => (int) $row['request_id'],
+                        'number' => (string) ($row['request_number'] ?? ''),
+                    ]
+                    : null,
+                'is_mine' => $isMine,
+                'can_edit' => $isMine && $withinWindow && trim((string) $row['body']) !== '',
+                'can_delete' => $isMine && $withinWindow,
+                'attachments' => $messageAttachments,
+            ];
+        }, $rows);
 
         return ['items' => $items];
+    }
+
+    private function editWindowMinutes(): int
+    {
+        return $this->settings->chatEditWindowMinutes();
+    }
+
+    /**
+     * Окно проверяется в SQL (NOW() БД), чтобы не зависеть от таймзоны PHP:
+     * здесь остаётся только проверка владельца.
+     */
+    private function assertOwner(array $row, array $user): void
+    {
+        if ((int) $row['user_id'] !== (int) $user['ID']) {
+            throw new HttpException(403, 'forbidden', 'Можно изменять только свои сообщения');
+        }
+    }
+
+    public function editMessage(array $user, array $capabilities, int $messageId, string $body): array
+    {
+        if ($this->editWindowMinutes() <= 0) {
+            throw new HttpException(422, 'edit_window_expired', 'Редактирование сообщений отключено');
+        }
+
+        $row = $this->chat->findMessage($messageId);
+
+        if ($row === null) {
+            throw new HttpException(404, 'not_found', 'Сообщение не найдено');
+        }
+
+        $thread = $this->requireThread((int) $row['thread_id']);
+        $this->assertCanView($user, $capabilities, $thread);
+        $this->assertOwner($row, $user);
+
+        $body = trim($body);
+
+        if ($body === '') {
+            throw new HttpException(422, 'validation_error', 'Текст сообщения не может быть пустым');
+        }
+
+        if (mb_strlen($body) > self::MAX_BODY) {
+            throw new HttpException(422, 'too_large', 'Сообщение слишком длинное');
+        }
+
+        RateLimiter::hit('chat.edit', 'user:' . (int) $user['ID'], 120, 3600);
+
+        if ($this->chat->updateBody($messageId, $body, $this->editWindowMinutes()) === 0) {
+            // Тот же текст в ту же секунду меняет 0 строк — это не истечение окна.
+            $current = $this->chat->findMessage($messageId);
+
+            if ($current === null || !$this->chat->messageInWindow($messageId, $this->editWindowMinutes())) {
+                throw new HttpException(422, 'edit_window_expired', 'Время редактирования истекло');
+            }
+        }
+
+        $updated = $this->chat->findMessage($messageId) ?? $row;
+
+        return [
+            'id' => $messageId,
+            'body' => $body,
+            'edited_at' => (string) ($updated['edited_at'] ?? date('Y-m-d H:i:s')),
+        ];
+    }
+
+    public function deleteMessage(array $user, array $capabilities, int $messageId): array
+    {
+        if ($this->editWindowMinutes() <= 0) {
+            throw new HttpException(422, 'edit_window_expired', 'Удаление сообщений отключено');
+        }
+
+        $row = $this->chat->findMessage($messageId);
+
+        if ($row === null) {
+            throw new HttpException(404, 'not_found', 'Сообщение не найдено');
+        }
+
+        $thread = $this->requireThread((int) $row['thread_id']);
+        $this->assertCanView($user, $capabilities, $thread);
+        $this->assertOwner($row, $user);
+
+        RateLimiter::hit('chat.delete', 'user:' . (int) $user['ID'], 60, 3600);
+
+        $paths = $this->chat->attachmentPathsForMessage($messageId);
+        $pdo = Database::pdo();
+        $pdo->beginTransaction();
+
+        try {
+            if ($this->chat->softDeleteMessage($messageId, $this->editWindowMinutes()) === 0) {
+                throw new HttpException(422, 'edit_window_expired', 'Время удаления истекло');
+            }
+
+            $this->chat->softDeleteAttachmentsForMessage($messageId);
+            $this->chat->refreshLastMessageAt((int) $row['thread_id']);
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+
+        foreach ($paths as $path) {
+            Storage::delete($path);
+        }
+
+        return ['deleted' => true];
+    }
+
+    public function deleteAttachment(array $user, array $capabilities, int $attachmentId): array
+    {
+        if ($this->editWindowMinutes() <= 0) {
+            throw new HttpException(422, 'edit_window_expired', 'Удаление вложений отключено');
+        }
+
+        $attachment = $this->chat->findAttachment($attachmentId);
+
+        if ($attachment === null) {
+            throw new HttpException(404, 'not_found', 'Вложение не найдено');
+        }
+
+        $thread = $this->requireThread((int) $attachment['thread_id']);
+        $this->assertCanView($user, $capabilities, $thread);
+
+        $this->assertOwner($attachment, $user);
+
+        RateLimiter::hit('chat.attachment_delete', 'user:' . (int) $user['ID'], 120, 3600);
+
+        $path = (string) $attachment['storage_path'];
+        $pdo = Database::pdo();
+        $pdo->beginTransaction();
+
+        try {
+            if ($this->chat->softDeleteAttachment($attachmentId, $this->editWindowMinutes()) === 0) {
+                throw new HttpException(422, 'edit_window_expired', 'Время удаления истекло');
+            }
+
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+
+        Storage::delete($path);
+
+        return ['deleted' => true];
     }
 
     public function uploadAttachment(array $user, array $capabilities, int $threadId, array $file): array

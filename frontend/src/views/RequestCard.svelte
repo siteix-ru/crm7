@@ -46,6 +46,8 @@
   import Input from '../lib/components/ui/Input.svelte';
   import Select from '../lib/components/ui/Select.svelte';
   import EmptyState from '../lib/components/ui/EmptyState.svelte';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import {
     getRequestLotState,
     issueStockLots,
@@ -118,6 +120,59 @@
   const cardReturnFrom = $derived(
     `${router.current.path}${router.current.query.toString() ? `?${router.current.query.toString()}` : ''}`
   );
+
+  const cardMenuItems = $derived.by(() => {
+    type Item = {
+      id: string;
+      label: string;
+      icon: string;
+      dialog?: boolean;
+      disabled?: boolean;
+      onclick: () => void;
+    };
+    const items: Item[] = [];
+
+    if (!detail) {
+      return items;
+    }
+
+    if (appSettings.salesEnabled && auth.can('requests.create')) {
+      items.push({ id: 'copy', label: 'Копировать заявку', icon: 'copy', dialog: true, onclick: openCopy });
+    }
+
+    if (canEditLots && lotsRequestOpen) {
+      items.push({
+        id: 'lots',
+        label: 'Списать партии',
+        icon: 'tags',
+        dialog: true,
+        disabled: busy || lotsBusy,
+        onclick: openLotIssue
+      });
+    }
+
+    if (detail.can.claim) {
+      items.push({
+        id: 'claim',
+        label: 'Взять в работу',
+        icon: 'check-circle',
+        disabled: busy,
+        onclick: claim
+      });
+    }
+
+    if (detail.can.transition_to.length > 0) {
+      items.push({
+        id: 'status',
+        label: 'Изменить статус',
+        icon: 'history',
+        dialog: true,
+        onclick: openStatus
+      });
+    }
+
+    return items;
+  });
 
   // ID уникальны для каждого экземпляра карточки на странице.
   const uid =
@@ -1575,213 +1630,191 @@
 </script>
 
 <section class="page page-wide">
-  <div class="page-hero">
-    <div class="head">
+  <PageToolbar
+    actionsLabel="Действия с заявкой"
+    tabsLabel="Разделы заявки"
+    description={detail
+      ? `${detail.request.client.name}${detail.request.manager ? ` · ${detail.request.manager.name}` : ''}`
+      : ''}
+  >
+    {#snippet leading()}
       <button
         type="button"
         class="back"
         title="К списку заявок"
         aria-label="К списку заявок"
-        onclick={() => router.navigate('/requests')}
+        onclick={() => router.navigate(withReturnTo('/requests', cardReturnFrom))}
       >
         <Icon name="arrow-left" size={16} />
       </button>
+    {/snippet}
 
+    {#snippet title()}
       {#if detail}
-        <div class="head-text">
-          <div class="hero-badges">
-            <span class="number">{detail.request.number}</span>
-            {#if detail.request.is_overdue}
-              <span class="overdue-badge">Просрочена</span>
-            {/if}
-          </div>
-
-          <h1>
-            {#if detail.can.edit_text}
-              <button
-                type="button"
-                class="text-edit title-edit"
-                title="Редактировать название"
-                onclick={openSubject}
-              >
-                {detail.request.subject}
-              </button>
-            {:else}
-              {detail.request.subject}
-            {/if}
-          </h1>
-
-        </div>
-
-        <div class="head-actions">
-          <span
-            class="hero-status"
-            style:color={detail.request.status.color ?? '#6b7280'}
+        <span class="req-number">{detail.request.number}</span>
+        {#if detail.can.edit_text}
+          <button
+            type="button"
+            class="text-edit title-edit"
+            aria-label={`Редактировать название: ${detail.request.subject}`}
+            onclick={openSubject}
           >
-            {detail.request.status.title}
-          </span>
-
-          <div class="hero-tabs" role="tablist" aria-label="Разделы заявки" use:tablist>
-            <button
-              type="button"
-              class="hero-tab"
-              class:active={cardTab === 'request'}
-              role="tab"
-              id={tabId('request')}
-              aria-controls={panelId}
-              aria-selected={cardTab === 'request'}
-              tabindex={cardTab === 'request' ? 0 : -1}
-              title={`Заявка${detail.items.length > 0 ? `: ${detail.items.length} поз.` : ''}`}
-              aria-label={`Заявка${detail.items.length > 0 ? `, позиций: ${detail.items.length}` : ''}`}
-              onclick={() => void openCardTab('request')}
-            >
-              <Icon name="overview" size={18} />
-              {#if detail.items.length > 0}
-                <span class="tab-count">{detail.items.length > 99 ? '99+' : detail.items.length}</span>
-              {/if}
-            </button>
-
-            {#if isStaff}
-              <button
-                type="button"
-                class="hero-tab"
-                class:active={cardTab === 'client'}
-                role="tab"
-                id={tabId('client')}
-                aria-controls={panelId}
-                aria-selected={cardTab === 'client'}
-                tabindex={cardTab === 'client' ? 0 : -1}
-                title="Клиент"
-                aria-label="Клиент"
-                onclick={() => void openCardTab('client')}
-              >
-                <Icon name="clients" size={18} />
-              </button>
-            {/if}
-
-            {#if detail.can.comment || detail.can.activity}
-              <button
-                type="button"
-                class="hero-tab"
-                class:active={cardTab === 'comments'}
-                role="tab"
-                id={tabId('comments')}
-                aria-controls={panelId}
-                aria-selected={cardTab === 'comments'}
-                tabindex={cardTab === 'comments' ? 0 : -1}
-                title={`История${historyCount > 0 ? `: ${historyCount}` : ''}`}
-                aria-label={`История${historyCount > 0 ? `, ${historyCount}` : ''}`}
-                onclick={() => void openCardTab('comments')}
-              >
-                <Icon name="history" size={18} />
-                {#if historyCount > 0}
-                  <span class="tab-count">
-                    {historyCount > 99 ? '99+' : historyCount}
-                  </span>
-                {/if}
-              </button>
-            {/if}
-
-            <button
-              type="button"
-              class="hero-tab"
-              class:active={cardTab === 'chat'}
-              class:unread={chatUnread > 0}
-              role="tab"
-              id={tabId('chat')}
-              aria-controls={panelId}
-              aria-selected={cardTab === 'chat'}
-              tabindex={cardTab === 'chat' ? 0 : -1}
-              title="Чат по заявке"
-              aria-label="Чат по заявке"
-              onclick={() => void openCardTab('chat')}
-            >
-              <Icon name="chat" size={18} />
-              {#if chatUnread > 0}
-                <span class="hero-dot" title="Есть новые сообщения"></span>
-              {/if}
-            </button>
-
-            <button
-              type="button"
-              class="hero-tab"
-              class:active={cardTab === 'files'}
-              role="tab"
-              id={tabId('files')}
-              aria-controls={panelId}
-              aria-selected={cardTab === 'files'}
-              tabindex={cardTab === 'files' ? 0 : -1}
-              title={`Файлы${attachments.length > 0 ? `: ${attachments.length}` : ''}`}
-              aria-label={`Файлы${attachments.length > 0 ? `, ${attachments.length}` : ''}`}
-              onclick={() => void openCardTab('files')}
-            >
-              <Icon name="files" size={18} />
-              {#if attachments.length > 0}
-                <span class="tab-count">
-                  {attachments.length > 99 ? '99+' : attachments.length}
-                </span>
-              {/if}
-            </button>
-          </div>
-
-          {#if (appSettings.salesEnabled && auth.can('requests.create')) || detail.can.claim || (canEditLots && lotsRequestOpen)}
-            <span class="hero-divider" aria-hidden="true"></span>
-          {/if}
-
-          <div class="hero-actions">
-            {#if appSettings.salesEnabled && auth.can('requests.create')}
-              <button
-                type="button"
-                class="page-icon-btn"
-                title="Копировать заявку"
-                aria-label="Копировать заявку"
-                onclick={openCopy}
-              >
-                <Icon name="copy" size={16} />
-              </button>
-            {/if}
-
-            {#if canEditLots && lotsRequestOpen}
-              <Button
-                size="sm"
-                variant="ghost"
-                title="Списать партии"
-                ariaLabel="Списать партии"
-                loading={busy}
-                disabled={busy || lotsBusy}
-                onclick={openLotIssue}
-              >
-                <Icon name="tags" size={14} />
-                Списать партии
-              </Button>
-            {/if}
-
-            {#if detail.can.claim}
-              <button
-                type="button"
-                class="page-icon-btn"
-                title="Взять в работу"
-                aria-label="Взять в работу"
-                disabled={busy}
-                onclick={claim}
-              >
-                {#if busy}
-                  <Spinner size={16} />
-                {:else}
-                  <Icon name="check-circle" size={16} />
-                {/if}
-              </button>
-            {/if}
-
-          </div>
-        </div>
+            {detail.request.subject}
+          </button>
+        {:else}
+          {detail.request.subject}
+        {/if}
       {:else}
-        <div class="head-text">
-          <h1>Заявка</h1>
+        Заявка
+      {/if}
+    {/snippet}
+
+    {#snippet meta()}
+      {#if detail}
+        <div class="hero-badges">
+          {#if detail.can.transition_to.length > 0}
+            <button
+              type="button"
+              class="status-chip"
+              aria-label={`Статус: ${detail.request.status.title}. Изменить`}
+              onclick={openStatus}
+            >
+              <StatusBadge
+                title={detail.request.status.title}
+                color={detail.request.status.color}
+              />
+            </button>
+          {:else}
+            <span class="status-chip" aria-label={`Статус: ${detail.request.status.title}`}>
+              <StatusBadge
+                title={detail.request.status.title}
+                color={detail.request.status.color}
+              />
+            </span>
+          {/if}
+          {#if detail.request.is_overdue}
+            <span class="overdue-badge">Просрочена</span>
+          {/if}
         </div>
       {/if}
-    </div>
-  </div>
+    {/snippet}
+
+    {#snippet tabs()}
+      {#if detail}
+        <div class="hero-tabs" role="tablist" aria-label="Разделы заявки" use:tablist>
+          <button
+            type="button"
+            class="hero-tab"
+            class:active={cardTab === 'request'}
+            role="tab"
+            id={tabId('request')}
+            aria-controls={panelId}
+            aria-selected={cardTab === 'request'}
+            tabindex={cardTab === 'request' ? 0 : -1}
+            title={`Заявка${detail.items.length > 0 ? `: ${detail.items.length} поз.` : ''}`}
+            aria-label={`Заявка${detail.items.length > 0 ? `, позиций: ${detail.items.length}` : ''}`}
+            onclick={() => void openCardTab('request')}
+          >
+            <Icon name="overview" size={16} />
+            <span class="tab-label">Заявка</span>
+            {#if detail.items.length > 0}
+              <span class="tab-count">{detail.items.length > 99 ? '99+' : detail.items.length}</span>
+            {/if}
+          </button>
+
+          {#if isStaff}
+            <button
+              type="button"
+              class="hero-tab"
+              class:active={cardTab === 'client'}
+              role="tab"
+              id={tabId('client')}
+              aria-controls={panelId}
+              aria-selected={cardTab === 'client'}
+              tabindex={cardTab === 'client' ? 0 : -1}
+              title="Клиент"
+              aria-label="Клиент"
+              onclick={() => void openCardTab('client')}
+            >
+              <Icon name="clients" size={16} />
+              <span class="tab-label">Клиент</span>
+            </button>
+          {/if}
+
+          {#if detail.can.comment || detail.can.activity}
+            <button
+              type="button"
+              class="hero-tab"
+              class:active={cardTab === 'comments'}
+              role="tab"
+              id={tabId('comments')}
+              aria-controls={panelId}
+              aria-selected={cardTab === 'comments'}
+              tabindex={cardTab === 'comments' ? 0 : -1}
+              title={`История${historyCount > 0 ? `: ${historyCount}` : ''}`}
+              aria-label={`История${historyCount > 0 ? `, ${historyCount}` : ''}`}
+              onclick={() => void openCardTab('comments')}
+            >
+              <Icon name="history" size={16} />
+              <span class="tab-label">История</span>
+              {#if historyCount > 0}
+                <span class="tab-count">{historyCount > 99 ? '99+' : historyCount}</span>
+              {/if}
+            </button>
+          {/if}
+
+          <button
+            type="button"
+            class="hero-tab"
+            class:active={cardTab === 'chat'}
+            class:unread={chatUnread > 0}
+            role="tab"
+            id={tabId('chat')}
+            aria-controls={panelId}
+            aria-selected={cardTab === 'chat'}
+            tabindex={cardTab === 'chat' ? 0 : -1}
+            title="Чат по заявке"
+            aria-label="Чат по заявке"
+            aria-describedby={chatUnread > 0 ? `chat-unread-${uid}` : undefined}
+            onclick={() => void openCardTab('chat')}
+          >
+            <span class="sr-only" id={`chat-unread-${uid}`}>Непрочитанных: {chatUnread}</span>
+            <Icon name="chat" size={16} />
+            <span class="tab-label">Чат</span>
+            {#if chatUnread > 0}
+              <span class="tab-count">{chatUnread}</span>
+            {/if}
+          </button>
+
+          <button
+            type="button"
+            class="hero-tab"
+            class:active={cardTab === 'files'}
+            role="tab"
+            id={tabId('files')}
+            aria-controls={panelId}
+            aria-selected={cardTab === 'files'}
+            tabindex={cardTab === 'files' ? 0 : -1}
+            title={`Файлы${attachments.length > 0 ? `: ${attachments.length}` : ''}`}
+            aria-label={`Файлы${attachments.length > 0 ? `, ${attachments.length}` : ''}`}
+            onclick={() => void openCardTab('files')}
+          >
+            <Icon name="files" size={16} />
+            <span class="tab-label">Файлы</span>
+            {#if attachments.length > 0}
+              <span class="tab-count">{attachments.length > 99 ? '99+' : attachments.length}</span>
+            {/if}
+          </button>
+        </div>
+      {/if}
+    {/snippet}
+
+    {#snippet actions()}
+      {#if cardMenuItems.length > 0}
+        <ToolbarMenu label="Действия с заявкой" items={cardMenuItems} />
+      {/if}
+    {/snippet}
+  </PageToolbar>
 
   {#if actionError}
     <div class="alert" role="alert">
@@ -1799,7 +1832,7 @@
   {/if}
 
   {#if actionNotice}
-    <div class="notice">
+    <div class="notice" role="status" aria-live="polite">
       <span class="notice-icon"><Icon name="check-circle" size={16} /></span>
       <span>{actionNotice}</span>
       <button
@@ -2571,7 +2604,10 @@
         <div class="card-head">
           <h2>Чат по заявке</h2>
           {#if detail.chat.thread_id > 0}
-            <a class="link-btn" href={`#/chat?thread=${detail.chat.thread_id}`}>
+            <a
+              class="link-btn"
+              href={`#${withReturnTo(`/chat?thread=${detail.chat.thread_id}`, cardReturnFrom)}`}
+            >
               Открыть диалог →
             </a>
           {/if}
@@ -2693,7 +2729,7 @@
                   type="button"
                   class="file-action"
                   title="Скачать файл"
-                  aria-label="Скачать файл"
+                  aria-label={`Скачать: ${file.name}`}
                   onclick={() => void downloadFile(file)}
                 >
                   <Icon name="download" size={15} />
@@ -2703,7 +2739,7 @@
                     type="button"
                     class="file-action danger"
                     title="Удалить файл"
-                    aria-label="Удалить файл"
+                    aria-label={`Удалить: ${file.name}`}
                     disabled={busy}
                     onclick={() => requestFileDelete(file)}
                   >
@@ -2890,7 +2926,10 @@
               <dd>
                 {#if detail.request.manager}
                   {#if isStaff}
-                    <a class="manager-link" href={`#/users/${detail.request.manager.id}`}>
+                    <a
+                      class="manager-link"
+                      href={`#${withReturnTo(`/users/${detail.request.manager.id}`, cardReturnFrom)}`}
+                    >
                       {detail.request.manager.name}
                     </a>
                   {:else}
@@ -2907,26 +2946,6 @@
                   title="Изменить менеджера"
                   aria-label="Изменить менеджера"
                   onclick={openTransfer}
-                >
-                  <Icon name="edit" size={14} />
-                </button>
-              {/if}
-            </div>
-            <div>
-              <dt>Статус</dt>
-              <dd>
-                <StatusBadge
-                  title={detail.request.status.title}
-                  color={detail.request.status.color}
-                />
-              </dd>
-              {#if detail.can.transition_to.length > 0}
-                <button
-                  type="button"
-                  class="param-edit"
-                  title="Изменить статус"
-                  aria-label="Изменить статус"
-                  onclick={openStatus}
                 >
                   <Icon name="edit" size={14} />
                 </button>
@@ -3509,6 +3528,39 @@
     }
   }
 
+  .back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .back:hover {
+    background: var(--fill-hover);
+    color: var(--primary);
+  }
+
+  .req-number {
+    color: var(--muted);
+    font-size: var(--font-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .status-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    border: none;
+    background: transparent;
+  }
+
   .hero-badges {
     display: flex;
     flex-wrap: wrap;
@@ -3527,82 +3579,64 @@
   }
 
   .hero-tabs {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-1);
+    max-width: 100%;
+    overflow-x: auto;
   }
 
   .hero-tab {
-    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    border: none;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid transparent;
     border-radius: var(--radius-sm);
-    background: none;
+    background: transparent;
     color: var(--muted);
+    font-size: 13px;
+    white-space: nowrap;
     cursor: pointer;
-    transition: color 0.12s ease;
+    transition: background-color 0.12s ease, color 0.12s ease;
   }
 
   .hero-tab:hover {
-    background: var(--surface);
+    background: var(--fill-hover);
     color: var(--text);
   }
 
-  .hero-tab.active {
+  .hero-tab.active,
+  .hero-tab.unread {
+    border-color: var(--primary-border);
+    background: var(--primary-bg);
     color: var(--primary);
   }
 
-  .hero-tab.unread {
-    color: var(--primary);
+  .tab-label {
+    font-weight: 500;
   }
 
   .tab-count {
-    position: absolute;
-    top: -5px;
-    right: -5px;
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
-    border-radius: 999px;
-    background: var(--warning);
-    color: #fff;
-    font-size: 10px;
-    font-weight: 600;
-    line-height: 16px;
-    text-align: center;
-  }
-
-  .hero-dot {
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--primary);
-  }
-
-  .hero-status {
-    font-size: 13px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .hero-divider {
-    width: 1px;
-    height: 20px;
-    background: var(--border);
-  }
-
-  .hero-actions {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: var(--radius-pill);
+    background: var(--primary-bg);
+    color: var(--primary);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .hero-tab.active .tab-count {
+    background: var(--primary);
+    color: var(--on-primary);
   }
 
   .notify-close {
@@ -4601,21 +4635,9 @@
     font-size: 13px;
   }
 
-  h1 {
-    margin: 0;
-    font-size: var(--font-xl);
-  }
-
   h2 {
     margin: 0;
     font-size: 16px;
-  }
-
-  .number {
-    font-size: 13px;
-    color: var(--muted);
-    font-weight: 600;
-    margin-bottom: 2px;
   }
 
   dt {
@@ -5315,11 +5337,6 @@
     box-shadow: 0 0 0 2px var(--focus-ring);
   }
 
-  h1 {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-
   .text-edit {
     padding: 0;
     border: none;
@@ -5480,47 +5497,30 @@
     margin-top: -4px;
   }
 
-  /*
-   * Узкие экраны: действия шапки уходят на свою строку, вкладки занимают всю
-   * ширину. Селекторы с .page-hero нужны, чтобы перебить базовые правила
-   * из app.css (они грузятся раньше и имеют ту же специфичность).
-   */
-  @media (max-width: 400px) {
-    .page-hero .head-actions {
-      flex: 1 1 100%;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      margin-left: 0;
-      gap: var(--space-2);
-    }
-
-    .page-hero .head-text h1 {
-      font-size: 17px;
-      line-height: 1.35;
-    }
-
-    .hero-status {
-      order: 1;
-    }
-
-    .hero-actions {
-      order: 2;
-    }
-
-    .hero-divider {
-      display: none;
-    }
-
+  /* Узкие экраны: вкладки занимают всю ширину шапки. */
+  @media (max-width: 640px) {
     .hero-tabs {
-      order: 3;
       flex: 1 1 100%;
-      justify-content: space-between;
-      gap: 4px;
+      width: 100%;
     }
 
     .hero-tab {
-      width: 34px;
-      height: 34px;
+      flex: 1 1 auto;
+      min-width: 0;
+      gap: 4px;
+      padding: 0 8px;
+    }
+
+    .tab-count {
+      min-width: 16px;
+      height: 16px;
+      font-size: 10px;
+    }
+  }
+
+  @media (max-width: 400px) {
+    .hero-tab :global(svg) {
+      display: none;
     }
 
     .it-row.prices {
@@ -5534,6 +5534,22 @@
 
     .it-row.prices .it-sum {
       justify-self: end;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .status-chip,
+    .param-edit,
+    .notify-close,
+    .it-del,
+    .helper-toggle,
+    .hero-tab,
+    .items-icon-btn,
+    .file-action,
+    .step,
+    .dir-btn {
+      min-width: 44px;
+      min-height: 44px;
     }
   }
 </style>

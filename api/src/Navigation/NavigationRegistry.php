@@ -104,6 +104,13 @@ final class NavigationRegistry
                 'presentation' => ['rail' => false, 'topbar' => false, 'bottom' => false, 'drawer' => true],
             ],
             [
+                'id' => 'organization-settings', 'label' => 'Настройки организации', 'iconId' => 'settings',
+                'group' => 'org', 'route' => '#/organization', 'module' => null,
+                'policyCapabilities' => ['settings.manage'],
+                'order' => 3, 'type' => 'section',
+                'presentation' => ['rail' => true, 'topbar' => false, 'bottom' => false, 'drawer' => true],
+            ],
+            [
                 'id' => 'settings', 'label' => 'Настройки', 'iconId' => 'settings',
                 'group' => 'system', 'route' => '#/settings', 'module' => null,
                 'policyCapabilities' => ['settings.manage', 'mail.manage', 'mail.send', 'messengers.manage'],

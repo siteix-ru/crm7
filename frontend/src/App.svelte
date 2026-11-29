@@ -226,6 +226,10 @@
       <NotFound />
     {:else if route === '/notifications'}
       <LazyView load={views.notifications} />
+    {:else if route === '/organization' && !auth.can('settings.manage')}
+      <NotFound />
+    {:else if route === '/organization'}
+      <LazyView load={views.organizationSettings} />
     {:else if isSettingsRoute && !auth.can('settings.manage') && !auth.can('mail.manage') && !auth.can('mail.send') && !auth.can('messengers.manage')}
       <NotFound />
     {:else if isSettingsRoute}

@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace App\Repositories;
 
 use App\Core\Database;
+use App\Support\EditWindowProvider;
 
-final class SettingsRepository
+final class SettingsRepository implements EditWindowProvider
 {
     public function get(string $key): ?string
     {
@@ -177,6 +178,15 @@ final class SettingsRepository
     public function chatEnabled(): bool
     {
         return $this->get('module.chat') !== '0';
+    }
+
+    /** Окно редактирования/удаления сообщений в минутах; 0 — функция отключена. */
+    public function chatEditWindowMinutes(): int
+    {
+        $raw = $this->get('chat.edit_window_minutes');
+        $value = $raw === null ? 15 : (int) $raw;
+
+        return max(0, min(1440, $value));
     }
 
     public function notificationsEnabled(): bool

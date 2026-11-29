@@ -417,7 +417,7 @@
               </div>
             {/if}
 
-            {#if module.code === 'requests' || module.code === 'stock_edit' || module.code === 'mail'}
+            {#if module.code === 'requests' || module.code === 'stock_edit' || module.code === 'mail' || module.code === 'chat'}
               <div class="module-settings">
                 <div class="module-access-head">
                   <h3>
@@ -425,7 +425,9 @@
                       ? 'Параметры заявок'
                       : module.code === 'stock_edit'
                         ? 'Параметры номенклатуры'
-                        : 'Параметры почты'}
+                        : module.code === 'chat'
+                          ? 'Параметры чата'
+                          : 'Параметры почты'}
                   </h3>
                 </div>
 
@@ -434,7 +436,7 @@
                     <input
                       type="checkbox"
                       checked={Boolean(moduleSettings['sales.enabled'])}
-                      disabled={!canManageRoles || !module.enabled}
+                      disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                       onchange={(event) =>
                         setModuleSetting(
                           module.code,
@@ -453,7 +455,7 @@
                         min="1"
                         max="168"
                         value={Number(moduleSettings['sla.reaction_hours'] ?? 2)}
-                        disabled={!canManageRoles || !module.enabled}
+                        disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                         oninput={(event) =>
                           setModuleSetting(
                             module.code,
@@ -469,7 +471,7 @@
                         min="1"
                         max="720"
                         value={Number(moduleSettings['sla.resolution_hours'] ?? 24)}
-                        disabled={!canManageRoles || !module.enabled}
+                        disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                         oninput={(event) =>
                           setModuleSetting(
                             module.code,
@@ -484,7 +486,7 @@
                     <input
                       type="checkbox"
                       checked={Boolean(moduleSettings['stock.reserve_enabled'])}
-                      disabled={!canManageRoles || !module.enabled}
+                      disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                       onchange={(event) =>
                         setModuleSetting(
                           module.code,
@@ -499,7 +501,7 @@
                     <input
                       type="checkbox"
                       checked={Boolean(moduleSettings['stock.allow_zero'])}
-                      disabled={!canManageRoles || !module.enabled}
+                      disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                       onchange={(event) =>
                         setModuleSetting(
                           module.code,
@@ -515,7 +517,7 @@
                       <span>Формат фото</span>
                       <select
                         value={String(moduleSettings['stocks.photo_ratio'] ?? 'square')}
-                        disabled={!canManageRoles || !module.enabled}
+                        disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                         onchange={(event) =>
                           setModuleSetting(
                             module.code,
@@ -533,7 +535,7 @@
                       <span>Несовпадение пропорций</span>
                       <select
                         value={String(moduleSettings['stocks.photo_fit'] ?? 'contain')}
-                        disabled={!canManageRoles || !module.enabled}
+                        disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                         onchange={(event) =>
                           setModuleSetting(
                             module.code,
@@ -555,7 +557,7 @@
                         min="80"
                         max="4000"
                         value={Number(moduleSettings['stocks.photo_size_preview'] ?? 160)}
-                        disabled={!canManageRoles || !module.enabled}
+                        disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                         oninput={(event) =>
                           setModuleSetting(
                             module.code,
@@ -571,7 +573,7 @@
                         min="80"
                         max="4000"
                         value={Number(moduleSettings['stocks.photo_size_card'] ?? 600)}
-                        disabled={!canManageRoles || !module.enabled}
+                        disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                         oninput={(event) =>
                           setModuleSetting(
                             module.code,
@@ -587,7 +589,7 @@
                         min="80"
                         max="4000"
                         value={Number(moduleSettings['stocks.photo_size_max'] ?? 1600)}
-                        disabled={!canManageRoles || !module.enabled}
+                        disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                         oninput={(event) =>
                           setModuleSetting(
                             module.code,
@@ -597,12 +599,35 @@
                       />
                     </label>
                   </div>
+                {:else if module.code === 'chat'}
+                  <div class="module-settings-grid">
+                    <label class="module-setting-field">
+                      <span>Окно правки сообщений и удаления вложений, минут</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="1440"
+                        value={Number(moduleSettings['chat.edit_window_minutes'] ?? 15)}
+                        disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
+                        oninput={(event) =>
+                          setModuleSetting(
+                            module.code,
+                            'chat.edit_window_minutes',
+                            Number(event.currentTarget.value)
+                          )}
+                      />
+                    </label>
+                  </div>
+                  <p class="module-settings-hint">
+                    Свои текстовые сообщения можно изменить или удалить, вложения — удалить, пока не
+                    истекло окно. Значение 0 отключает редактирование и удаление.
+                  </p>
                 {:else}
                   <label class="module-check">
                     <input
                       type="checkbox"
                       checked={Boolean(moduleSettings['mail.export_enabled'])}
-                      disabled={!canManageRoles || !module.enabled}
+                      disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                       onchange={(event) =>
                         setModuleSetting(
                           module.code,
@@ -617,7 +642,7 @@
                     <input
                       type="checkbox"
                       checked={Boolean(moduleSettings['mail.spf_checklist'])}
-                      disabled={!canManageRoles || !module.enabled}
+                      disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                       onchange={(event) =>
                         setModuleSetting(
                           module.code,
@@ -666,7 +691,7 @@
                         emptyLabel="Никому"
                         emptyValuesLabel="Никому"
                         maxHeight="240px"
-                        disabled={!canManageRoles || !module.enabled}
+                        disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                       />
                     </div>
 
@@ -692,7 +717,7 @@
                         emptyLabel="Никому"
                         emptyValuesLabel="Никому"
                         maxHeight="240px"
-                        disabled={!canManageRoles || !module.enabled}
+                        disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                       />
                     </div>
                   {/if}
@@ -739,7 +764,7 @@
                         emptyLabel="Нет ролей"
                         emptyValuesLabel="Нет ролей"
                         maxHeight="240px"
-                        disabled={!canManageRoles || !module.enabled}
+                        disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                       />
                     </div>
                   {/each}
@@ -774,7 +799,7 @@
                       emptyLabel="Нет ролей"
                       emptyValuesLabel="Нет ролей"
                       maxHeight="240px"
-                      disabled={!canManageRoles || !module.enabled}
+                      disabled={!canManageRoles || !module.enabled || appSettings.demoMode}
                     />
                   </div>
                 </div>
@@ -790,6 +815,8 @@
 
       {#if !canManageRoles}
         <p class="hint">Изменять доступ к модулям могут только администраторы.</p>
+      {:else if appSettings.demoMode}
+        <p class="hint">В демо-режиме настройки модулей доступны только для просмотра.</p>
       {/if}
 
       <div
@@ -808,7 +835,11 @@
               Отменить
             </Button>
           {/if}
-          <Button loading={modulesBusy} disabled={!modulesDirty} onclick={() => void saveModulesDraft()}>
+          <Button
+            loading={modulesBusy}
+            disabled={!modulesDirty || appSettings.demoMode}
+            onclick={() => void saveModulesDraft()}
+          >
             Сохранить
           </Button>
         </div>
@@ -1051,6 +1082,13 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     gap: var(--space-3);
+  }
+
+  .module-settings-hint {
+    margin: 0;
+    color: var(--text-description);
+    font-size: 12px;
+    line-height: 1.5;
   }
 
   .module-check {

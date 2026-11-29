@@ -450,7 +450,8 @@ export async function loadItemPhotoUrl(id: number, size: ItemPhotoSize = 'card')
     });
 
     if (!response.ok) {
-      photoUrlCache.set(key, null);
+      // Временный сбой/401 не должен навсегда запоминать «нет фото».
+      photoUrlCache.delete(key);
 
       return null;
     }
@@ -460,7 +461,7 @@ export async function loadItemPhotoUrl(id: number, size: ItemPhotoSize = 'card')
 
     return url;
   } catch {
-    photoUrlCache.set(key, null);
+    photoUrlCache.delete(key);
 
     return null;
   }

@@ -10,6 +10,7 @@
     loading?: boolean;
     title?: string;
     ariaLabel?: string;
+  ariaDescribedby?: string;
     onclick?: (event: MouseEvent) => void;
     children?: Snippet;
   }
@@ -22,6 +23,7 @@
     loading = false,
     title,
     ariaLabel,
+    ariaDescribedby,
     onclick,
     children
   }: Props = $props();
@@ -35,6 +37,7 @@
   disabled={disabled || loading}
   {title}
   aria-label={ariaLabel}
+  aria-describedby={ariaDescribedby}
   {onclick}
 >
   {#if loading}
@@ -124,6 +127,6 @@
 
   .danger {
     background: var(--danger);
-    color: #fff;
+    color: var(--on-primary);
   }
 </style>

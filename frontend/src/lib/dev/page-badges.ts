@@ -53,6 +53,7 @@ export const pageBadges: Record<string, PageBadge> = {
   '/users/:id': { id: 'USER-PROFILE', task: '' },
   '/legal/:code': { id: 'LEGAL', task: '' },
   '/admin/audit': { id: 'AUDIT-LOG', task: '' },
+  '/organization': { id: 'ORG-SETTINGS', task: '' },
   '/profile': { id: 'PROFILE', task: '' },
   '/about': { id: 'ABOUT', task: '' }
 };

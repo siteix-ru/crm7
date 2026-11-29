@@ -59,12 +59,22 @@ describe('cart store', () => {
     expect(cart.quantityOf(1, 'Товар Тестовый')).toBe(1);
   });
 
-  it('removes the row when quantity reaches zero', () => {
+  it('clamps quantity instead of silently removing the row', () => {
     cart.add(item);
     cart.decreaseAt(1, 'Товар Тестовый');
 
-    expect(cart.items.length).toBe(0);
-    expect(cart.count).toBe(0);
+    expect(cart.items.length).toBe(1);
+    expect(cart.quantityOf(1, 'Товар Тестовый')).toBe(0.001);
+  });
+
+  it('sets a fractional quantity', () => {
+    cart.add(item);
+    cart.setQuantityAt(0, 1.5);
+
+    expect(cart.quantityOf(1, 'Товар Тестовый')).toBe(1.5);
+
+    cart.setQuantityAt(0, -2);
+    expect(cart.quantityOf(1, 'Товар Тестовый')).toBe(0.001);
   });
 
   it('removes a row by index', () => {

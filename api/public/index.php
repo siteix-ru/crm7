@@ -280,6 +280,9 @@ $router->post('/chat/threads/{id}/messages', [$chat, 'post']);
 $router->post('/chat/threads/{id}/read', [$chat, 'read']);
 $router->post('/chat/threads/{id}/attachments', [$chat, 'uploadAttachment']);
 $router->get('/chat/attachments/{id}', [$chat, 'downloadAttachment']);
+$router->patch('/chat/messages/{id}', [$chat, 'editMessage']);
+$router->delete('/chat/messages/{id}', [$chat, 'deleteMessage']);
+$router->delete('/chat/attachments/{id}', [$chat, 'deleteAttachment']);
 
 $router->get('/stocks/warehouses', [$stocks, 'warehouses']);
 $router->get('/stocks/item-types', [$stocks, 'itemTypes']);

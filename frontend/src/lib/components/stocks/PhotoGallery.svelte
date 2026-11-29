@@ -144,10 +144,8 @@
 >
   {#if currentUrl}
     <img src={currentUrl} alt="" loading="lazy" />
-  {:else if photos.length === 0}
-    <div class="placeholder initial" aria-hidden="true">
-      {#if initial}{initial}{:else}<Icon name="picture" size={variant === 'tile' ? 28 : 18} />{/if}
-    </div>
+  {:else if initial}
+    <div class="placeholder initial" aria-hidden="true">{initial}</div>
   {:else}
     <div class="placeholder" aria-hidden="true">
       <Icon name="picture" size={variant === 'tile' ? 28 : 18} />
@@ -181,10 +179,12 @@
 
 <style>
   .gallery {
+    --photo-thumb: calc(64px * var(--photo-factor, 1));
+
     position: relative;
     flex: 0 0 auto;
-    width: calc(56px * var(--photo-factor, 1));
-    height: 56px;
+    width: var(--photo-thumb);
+    height: 64px;
     border-radius: var(--radius-sm);
     overflow: hidden;
     background: var(--bg);
@@ -194,6 +194,7 @@
   .gallery.tile {
     width: 100%;
     height: auto;
+    min-height: 180px;
     aspect-ratio: var(--photo-ratio, 1 / 1);
   }
 
@@ -210,22 +211,22 @@
     background: var(--fill-hover);
   }
 
-  .gallery:focus-visible {
+  .gallery:focus-visible,
+  .nav:focus-visible {
     outline: none;
-    box-shadow: inset 0 0 0 2px var(--primary);
+    box-shadow: inset 0 0 0 2px var(--focus-soft);
   }
 
-  /* Пустая плитка — компактная полоса, а не огромный серый квадрат. */
   .gallery.tile.empty {
-    aspect-ratio: auto;
-    height: 64px;
-    min-height: 64px;
+    aspect-ratio: var(--photo-ratio, 1 / 1);
+    height: auto;
+    min-height: 180px;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
   }
 
-  .gallery.tile.empty .placeholder.initial {
-    font-size: 24px;
+  .gallery.tile .placeholder.initial {
+    font-size: clamp(28px, 8vw, 48px);
   }
 
   img {
@@ -266,8 +267,8 @@
     padding: 0;
     border: none;
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.45);
-    color: #fff;
+    background: color-mix(in srgb, var(--text) 62%, transparent);
+    color: var(--on-primary);
     font-size: 15px;
     line-height: 1;
     cursor: pointer;
@@ -300,8 +301,15 @@
     bottom: 4px;
     padding: 1px 5px;
     border-radius: 999px;
-    background: rgba(0, 0, 0, 0.55);
-    color: #fff;
+    background: color-mix(in srgb, var(--text) 62%, transparent);
+    color: var(--on-primary);
     font-size: 10px;
+  }
+
+  @media (pointer: coarse) {
+    .nav {
+      width: 44px;
+      height: 44px;
+    }
   }
 </style>

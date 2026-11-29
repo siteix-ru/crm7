@@ -47,6 +47,9 @@ final class ModuleService
             'mail.export_enabled' => ['type' => 'bool'],
             'mail.spf_checklist' => ['type' => 'bool'],
         ],
+        'chat' => [
+            'chat.edit_window_minutes' => ['type' => 'int', 'min' => 0, 'max' => 1440, 'default' => 15],
+        ],
     ];
 
     public function __construct(

@@ -65,6 +65,42 @@ final class ChatController extends ApiController
         ), 201);
     }
 
+    public function editMessage(Request $request, array $params): Response
+    {
+        [$user, $capabilities] = $this->requireChat($request);
+        $messageId = (int) ($params['id'] ?? 0);
+        $body = (string) $request->input('body', '');
+
+        $result = $this->service->editMessage($user, $capabilities, $messageId, $body);
+        $this->audit($request, $user, 'chat.message.edit', 'chat_message', $messageId, [
+            'length' => mb_strlen($body),
+        ]);
+
+        return Response::ok($result);
+    }
+
+    public function deleteMessage(Request $request, array $params): Response
+    {
+        [$user, $capabilities] = $this->requireChat($request);
+        $messageId = (int) ($params['id'] ?? 0);
+
+        $result = $this->service->deleteMessage($user, $capabilities, $messageId);
+        $this->audit($request, $user, 'chat.message.delete', 'chat_message', $messageId);
+
+        return Response::ok($result);
+    }
+
+    public function deleteAttachment(Request $request, array $params): Response
+    {
+        [$user, $capabilities] = $this->requireChat($request);
+        $attachmentId = (int) ($params['id'] ?? 0);
+
+        $result = $this->service->deleteAttachment($user, $capabilities, $attachmentId);
+        $this->audit($request, $user, 'chat.attachment.delete', 'chat_attachment', $attachmentId);
+
+        return Response::ok($result);
+    }
+
     public function uploadAttachment(Request $request, array $params): Response
     {
         [$user, $capabilities] = $this->requireChat($request);

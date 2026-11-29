@@ -37,6 +37,7 @@
   import MenuUnfoldOutlined from '@ant-design/icons-svg/es/asn/MenuUnfoldOutlined';
   import EllipsisOutlined from '@ant-design/icons-svg/es/asn/EllipsisOutlined';
   import MessageOutlined from '@ant-design/icons-svg/es/asn/MessageOutlined';
+  import MinusOutlined from '@ant-design/icons-svg/es/asn/MinusOutlined';
   import PaperClipOutlined from '@ant-design/icons-svg/es/asn/PaperClipOutlined';
   import PieChartOutlined from '@ant-design/icons-svg/es/asn/PieChartOutlined';
   import PictureOutlined from '@ant-design/icons-svg/es/asn/PictureOutlined';
@@ -109,6 +110,7 @@
     menu: MenuOutlined,
     'menu-fold': MenuFoldOutlined,
     'menu-unfold': MenuUnfoldOutlined,
+    minus: MinusOutlined,
     more: EllipsisOutlined,
     'my-reports': PieChartOutlined,
     picture: PictureOutlined,

@@ -305,7 +305,14 @@
     void tick();
     const timer = setInterval(() => void tick(), config.notificationsPollMs);
 
-    return () => clearInterval(timer);
+    // Чат обновляет счётчик сразу после прочтения диалога, не дожидаясь тика опроса.
+    const refresh = (): void => void tick();
+    window.addEventListener('crm:unread-refresh', refresh);
+
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('crm:unread-refresh', refresh);
+    };
   });
 
   /**

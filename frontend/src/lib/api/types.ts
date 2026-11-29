@@ -697,15 +697,19 @@ export interface ChatAttachment {
   name: string;
   mime: string;
   size: number;
+  can_delete: boolean;
 }
 
 export interface ChatMessage {
   id: number;
   body: string;
   created_at: string;
+  edited_at: string | null;
   user: { id: number; name: string; level: number };
   request: { id: number; number: string } | null;
   is_mine: boolean;
+  can_edit: boolean;
+  can_delete: boolean;
   attachments: ChatAttachment[];
 }
 

@@ -2938,9 +2938,8 @@
   }
 
   .levels.tiles .cell.col-photo {
-    --stock-tile-photo: 180px;
-    width: min(100%, var(--stock-tile-photo));
-    margin-inline: auto;
+    width: 100%;
+    margin-inline: 0;
   }
 
   .levels.tiles .name-col {

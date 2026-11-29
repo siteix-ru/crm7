@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { ApiError } from '../lib/api/client';
   import { previewRequestPrices, type CreateRequestItem } from '../lib/api/requests';
   import { Sequence } from '../lib/async-sequence';
@@ -9,12 +9,15 @@
   import { router } from '../lib/router.svelte';
   import { formatPrice } from '../lib/format';
   import Button from '../lib/components/ui/Button.svelte';
+  import Modal from '../lib/components/ui/Modal.svelte';
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
 
   let priceType = $state<{ id: number; title: string } | null>(null);
   let refreshing = $state(false);
   let error = $state('');
+  let cartAnnouncement = $state('');
+  let confirmClear = $state(false);
 
   const pricesEnabled = $derived(appSettings.pricesEnabled);
   const priceSequence = new Sequence();
@@ -108,11 +111,86 @@
       : null;
   }
 
-  function clearCart(): void {
-    if (confirm('Очистить корзину?')) {
-      cart.clear();
-      priceType = null;
+  function quantityText(index: number): string {
+    const item = cart.items[index];
+
+    if (!item) {
+      return '';
     }
+
+    const value = item.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 3 });
+
+    return item.unit ? `${value} ${item.unit}` : value;
+  }
+
+  function announceQuantity(index: number): void {
+    const item = cart.items[index];
+
+    if (item) {
+      cartAnnouncement = `${item.name}, ${item.warehouseName}: ${quantityText(index)}`;
+    }
+  }
+
+  function stepQuantity(index: number, delta: number): void {
+    const item = cart.items[index];
+
+    if (!item) {
+      return;
+    }
+
+    cart.setQuantityAt(index, item.quantity + delta);
+    announceQuantity(index);
+  }
+
+  function setQuantityAt(index: number, raw: string): void {
+    const value = Number(raw.replace(',', '.'));
+
+    if (!Number.isFinite(value) || value <= 0) {
+      const input = document.querySelector<HTMLInputElement>(`.qty[data-index="${index}"]`);
+
+      if (input) {
+        input.value = String(cart.items[index]?.quantity ?? 0);
+      }
+
+      return;
+    }
+
+    cart.setQuantityAt(index, value);
+
+    // Округлённое значение может совпасть с текущим — синхронизируем поле в любом случае.
+    const input = document.querySelector<HTMLInputElement>(`.qty[data-index="${index}"]`);
+
+    if (input) {
+      input.value = String(cart.items[index]?.quantity ?? value);
+    }
+
+    announceQuantity(index);
+  }
+
+  async function removeItem(index: number): Promise<void> {
+    const item = cart.items[index];
+
+    if (!item) {
+      return;
+    }
+
+    cart.remove(index);
+    cartAnnouncement = `${item.name} удалён из корзины. Осталось ${cart.count} поз.`;
+    await tick();
+    const next =
+      document.querySelectorAll<HTMLButtonElement>('.del')[Math.min(index, cart.count - 1)] ??
+      document.querySelector<HTMLButtonElement>('.empty button');
+
+    next?.focus();
+  }
+
+  async function clearCart(): Promise<void> {
+    cart.clear();
+    priceType = null;
+    confirmClear = false;
+    cartAnnouncement = 'Корзина очищена';
+    await tick();
+    document.querySelector<HTMLButtonElement>('.empty button')?.focus();
   }
 
   function checkout(): void {
@@ -127,8 +205,10 @@
     {/snippet}
   </PageToolbar>
 
+  <div class="sr-only" role="status" aria-live="polite">{cartAnnouncement}</div>
+
   {#if error}
-    <div class="alert">{error}</div>
+    <div class="alert" role="alert">{error}</div>
   {/if}
 
   {#if cart.items.length === 0}
@@ -144,50 +224,78 @@
     </div>
   {:else}
     <div class="card">
+      <div class="row-head" class:with-prices={pricesEnabled} aria-hidden="true">
+        <span>Наименование</span>
+        <span>Количество</span>
+        {#if pricesEnabled}
+          <span class="num">Цена</span>
+          <span class="num">Сумма</span>
+        {/if}
+        <span></span>
+      </div>
+
       <div class="rows">
         {#each cart.items as item, index (item.warehouseId + '|' + item.name)}
-          <div class="row">
+          <div class="row" class:with-prices={pricesEnabled}>
             <div class="info">
               <span class="name">{item.name}</span>
               {#if item.warehouseName}<span class="wh">{item.warehouseName}</span>{/if}
             </div>
 
-            <div class="qty-box">
+            <div
+              class="qty-box"
+              role="group"
+              aria-label={`Количество: ${item.name}, ${item.warehouseName}`}
+            >
               <button
                 type="button"
                 class="step"
-                aria-label={`Уменьшить: ${item.name}`}
-                onclick={() => cart.decreaseAt(item.warehouseId, item.name)}
+                title="Уменьшить количество"
+                aria-label={`Уменьшить: ${item.name}, ${item.warehouseName}`}
+                onclick={() => stepQuantity(index, -1)}
               >
-                −
+                <Icon name="minus" size={14} />
               </button>
-              <span class="qty" aria-label={`Количество: ${item.name}`}>
-                {item.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 3 })}
-              </span>
-              <button
-                type="button"
-                class="step"
-                aria-label={`Увеличить: ${item.name}`}
-                onclick={() => cart.increaseAt(item.warehouseId, item.name)}
-              >
-                +
-              </button>
+              <input
+                class="qty"
+                data-index={index}
+                type="number"
+                inputmode="decimal"
+                min="0.001"
+                step="0.001"
+                value={item.quantity}
+                aria-label={`Количество: ${item.name}, ${item.warehouseName}`}
+                onchange={(event) => setQuantityAt(index, event.currentTarget.value)}
+              />
               {#if item.unit}<span class="unit">{item.unit}</span>{/if}
+              <button
+                type="button"
+                class="step"
+                title="Увеличить количество"
+                aria-label={`Увеличить: ${item.name}, ${item.warehouseName}`}
+                onclick={() => stepQuantity(index, 1)}
+              >
+                <Icon name="plus" size={14} />
+              </button>
             </div>
 
             {#if pricesEnabled}
-              <span class="price">{formatPrice(item.price ?? null)}</span>
-              <span class="sum">{formatPrice(rowSum(index))}</span>
+              <span class="price num">
+                <span class="sr-only">Цена: </span>{formatPrice(item.price ?? null)}
+              </span>
+              <span class="sum num">
+                <span class="sr-only">Сумма: </span>{formatPrice(rowSum(index))}
+              </span>
             {/if}
 
             <button
               type="button"
               class="del"
-              aria-label={`Убрать: ${item.name}`}
               title="Убрать из корзины"
-              onclick={() => cart.remove(index)}
+              aria-label={`Убрать: ${item.name}, ${item.warehouseName}`}
+              onclick={() => void removeItem(index)}
             >
-              ✕
+              <Icon name="trash" size={16} />
             </button>
           </div>
         {/each}
@@ -196,7 +304,7 @@
       <div class="foot">
         {#if pricesEnabled}
           <div class="totals">
-            <span class="muted">
+            <span class="muted" role="status">
               Цены: {priceType?.title ?? (refreshing ? 'обновление…' : 'по минимальной цене')}
               {#if cart.missingPriceCount > 0}
                 · у {cart.missingPriceCount} поз. цена не задана
@@ -207,17 +315,38 @@
         {/if}
 
         <div class="actions">
-          <Button variant="ghost" onclick={clearCart}>Очистить корзину</Button>
-          <Button disabled={!appSettings.salesEnabled} onclick={checkout}>Оформить заявку</Button>
+          <Button variant="ghost" onclick={() => (confirmClear = true)}>Очистить корзину</Button>
+          <Button
+            size="lg"
+            disabled={!appSettings.salesEnabled}
+            ariaDescribedby={!appSettings.salesEnabled ? 'checkout-disabled' : undefined}
+            onclick={checkout}
+          >
+            Оформить заявку
+          </Button>
         </div>
 
         {#if !appSettings.salesEnabled}
-          <p class="muted">Продажи отключены — оформление заявок недоступно.</p>
+          <p class="muted" id="checkout-disabled">
+            Продажи отключены — оформление заявок недоступно.
+          </p>
         {/if}
       </div>
     </div>
   {/if}
 </section>
+
+<Modal
+  open={confirmClear}
+  title="Очистить корзину?"
+  onclose={() => (confirmClear = false)}
+>
+  <p class="muted">Будут удалены все позиции — {cart.count} поз.</p>
+  <div class="modal-actions">
+    <Button variant="ghost" onclick={() => (confirmClear = false)}>Отмена</Button>
+    <Button variant="danger" onclick={() => void clearCart()}>Очистить</Button>
+  </div>
+</Modal>
 
 <style>
   .page {
@@ -266,19 +395,40 @@
     flex-direction: column;
   }
 
+  .row-head,
   .row {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 184px 32px;
     align-items: center;
-    gap: var(--space-2);
-    padding: 8px 0;
+    gap: var(--space-3);
+  }
+
+  .row-head.with-prices,
+  .row.with-prices {
+    grid-template-columns: minmax(0, 1fr) 184px 104px 116px 32px;
+  }
+
+  .row-head {
+    padding-bottom: var(--space-2);
     border-bottom: 1px solid var(--border);
-    font-size: 14px;
+    color: var(--muted);
+    font-size: var(--font-sm);
+  }
+
+  .row {
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--border-secondary);
+    font-size: var(--font-md);
+  }
+
+  .row:last-child {
+    border-bottom: none;
   }
 
   .info {
     display: flex;
     flex-direction: column;
-    flex: 1;
+    gap: 2px;
     min-width: 0;
   }
 
@@ -290,29 +440,74 @@
 
   .wh {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-sm);
   }
 
   .qty-box {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
+    height: var(--control-height);
+    padding: 0 4px;
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+
+  .qty-box:focus-within {
+    border-color: var(--primary-border);
+    box-shadow: inset 0 0 0 2px var(--focus-soft);
+  }
+
+  .step {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .step:hover {
+    background: var(--fill-hover);
+    color: var(--primary);
   }
 
   .qty {
-    min-width: 52px;
+    flex: 0 0 52px;
+    width: 52px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--font-md);
+    font-variant-numeric: tabular-nums;
     text-align: center;
-    font-weight: 500;
+    outline: none;
+    appearance: textfield;
+  }
+
+  .qty::-webkit-inner-spin-button,
+  .qty::-webkit-outer-spin-button {
+    margin: 0;
+    -webkit-appearance: none;
   }
 
   .unit {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--font-sm);
+    white-space: nowrap;
   }
 
-  .price,
-  .sum {
-    min-width: 96px;
+  .num {
+    font-variant-numeric: tabular-nums;
     text-align: right;
     white-space: nowrap;
   }
@@ -321,53 +516,37 @@
     font-weight: 600;
   }
 
-  .step {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: 50%;
-    background: var(--surface);
-    color: var(--text);
-    font-size: 15px;
-    line-height: 1;
-    cursor: pointer;
-  }
-
-  .step:hover {
-    border-color: var(--primary);
-    color: var(--primary);
-  }
-
   .del {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 26px;
-    height: 26px;
+    width: 32px;
+    height: 32px;
     padding: 0;
-    border: 1px solid var(--border);
-    border-radius: 50%;
-    background: var(--surface);
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
     color: var(--muted);
-    font-size: 13px;
-    line-height: 1;
     cursor: pointer;
   }
 
   .del:hover {
-    border-color: var(--danger);
+    background: var(--danger-bg);
     color: var(--danger);
   }
 
   .foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
     margin-top: var(--space-4);
+    padding-top: var(--space-3);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--border-secondary);
+    background: var(--surface);
   }
 
   .totals {
@@ -398,19 +577,58 @@
     font-size: 13px;
   }
 
-  @media (max-width: 720px) {
+  @media (pointer: coarse) {
+    .step,
+    .del {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    .qty-box,
+    .qty {
+      min-height: 44px;
+    }
+
     .row {
+      min-height: 56px;
+    }
+  }
+
+  /* Мобильная навигация AppShell показывается до 767 px. */
+  @media (max-width: 767px) {
+    .foot {
+      bottom: calc(64px + env(safe-area-inset-bottom));
+    }
+  }
+
+  @media (max-width: 720px) {
+    .row-head {
+      display: none;
+    }
+
+    .row,
+    .row.with-prices {
+      display: flex;
       flex-wrap: wrap;
+      gap: var(--space-2);
+    }
+
+    .info {
+      flex: 1 1 100%;
     }
 
     .price,
     .sum {
-      min-width: 0;
+      flex: 1 1 40px;
+      text-align: left;
     }
 
     .del {
-      width: 32px;
-      height: 32px;
+      margin-left: auto;
+    }
+
+    .actions :global(button) {
+      flex: 1 1 auto;
     }
   }
 </style>

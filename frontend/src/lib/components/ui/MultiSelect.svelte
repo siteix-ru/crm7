@@ -148,10 +148,17 @@
   }
 
   function toggle(value: string): void {
-    values = values.includes(value)
+    const next = values.includes(value)
       ? values.filter((item) => item !== value)
       : [...values, value];
-    onchange?.(values);
+
+    // Режим с onchange: родитель — источник истины, локальная копия prop его перезаписывает.
+    if (onchange !== undefined) {
+      onchange(next);
+      return;
+    }
+
+    values = next;
   }
 
 </script>

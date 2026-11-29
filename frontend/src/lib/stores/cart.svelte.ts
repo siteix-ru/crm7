@@ -147,15 +147,25 @@ class CartStore {
       return;
     }
 
-    const next = Number((this.items[index].quantity - 1).toFixed(3));
+    // Удаление — явное действие: минус не должен ронять позицию ниже минимума.
+    this.setQuantityAt(index, this.items[index].quantity - 1);
+  }
 
-    if (next <= 0) {
-      this.remove(index);
+  setQuantityAt(index: number, quantity: number): void {
+    const item = this.items[index];
+
+    if (!item || !Number.isFinite(quantity)) {
+      return;
+    }
+
+    const next = Number(Math.max(0.001, quantity).toFixed(3));
+
+    if (next === item.quantity) {
       return;
     }
 
     const items = [...this.items];
-    items[index] = { ...items[index], quantity: next };
+    items[index] = { ...item, quantity: next };
     this.items = items;
     this.persist();
   }

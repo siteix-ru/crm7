@@ -120,7 +120,7 @@ final class ChatRepository
              INNER JOIN (
                  SELECT thread_id, MAX(ID) AS max_id
                  FROM chat_messages
-                 WHERE thread_id IN (' . $placeholders . ')
+                 WHERE is_deleted = 0 AND thread_id IN (' . $placeholders . ')
                  GROUP BY thread_id
              ) last ON last.max_id = m.ID'
         );
@@ -147,7 +147,7 @@ final class ChatRepository
             'SELECT m.thread_id, COUNT(*) AS unread
              FROM chat_messages m
              LEFT JOIN chat_reads r ON r.thread_id = m.thread_id AND r.user_id = ?
-             WHERE m.thread_id IN (' . $placeholders . ') AND m.user_id <> ?
+             WHERE m.thread_id IN (' . $placeholders . ') AND m.is_deleted = 0 AND m.user_id <> ?
                AND m.ID > COALESCE(r.last_read_id, 0)
              GROUP BY m.thread_id'
         );
@@ -168,7 +168,7 @@ final class ChatRepository
             'SELECT COUNT(*) AS unread
              FROM chat_messages m
              LEFT JOIN chat_reads r ON r.thread_id = m.thread_id AND r.user_id = ?
-             WHERE m.thread_id = ? AND m.request_id = ? AND m.user_id <> ?
+             WHERE m.thread_id = ? AND m.request_id = ? AND m.is_deleted = 0 AND m.user_id <> ?
                AND m.ID > COALESCE(r.last_read_id, 0)'
         );
         $stmt->execute([$userId, $threadId, $requestId, $userId]);
@@ -190,19 +190,26 @@ final class ChatRepository
         return $messageId;
     }
 
-    public function messages(int $threadId, int $afterId = 0, int $limit = 200, ?int $requestId = null): array
-    {
+    public function messages(
+        int $threadId,
+        int $afterId = 0,
+        int $limit = 200,
+        ?int $requestId = null,
+        int $windowMinutes = 15
+    ): array {
+        $window = max(0, $windowMinutes);
         $limit = max(1, min(500, $limit));
         $requestFilter = $requestId !== null && $requestId > 0;
 
         if ($afterId <= 0) {
-            $sql = 'SELECT m.ID AS id, m.body, m.created_at, m.user_id, m.request_id,
+            $sql = 'SELECT m.ID AS id, m.body, m.created_at, m.edited_at, m.user_id, m.request_id,
+                       m.created_at >= DATE_SUB(NOW(), INTERVAL ' . $window . ' MINUTE) AS in_window,
                            r.number AS request_number,
                            u.FULL_NAME AS user_name, u.LEVEL AS user_level
                     FROM chat_messages m
                     INNER JOIN users u ON u.ID = m.user_id
                     LEFT JOIN requests r ON r.ID = m.request_id
-                    WHERE m.thread_id = ?'
+                    WHERE m.thread_id = ? AND m.is_deleted = 0'
                 . ($requestFilter ? ' AND m.request_id = ?' : '')
                 . ' ORDER BY m.ID DESC LIMIT ' . $limit;
 
@@ -212,13 +219,14 @@ final class ChatRepository
             return array_reverse($stmt->fetchAll() ?: []);
         }
 
-        $sql = 'SELECT m.ID AS id, m.body, m.created_at, m.user_id, m.request_id,
+        $sql = 'SELECT m.ID AS id, m.body, m.created_at, m.edited_at, m.user_id, m.request_id,
+                       m.created_at >= DATE_SUB(NOW(), INTERVAL ' . $window . ' MINUTE) AS in_window,
                        r.number AS request_number,
                        u.FULL_NAME AS user_name, u.LEVEL AS user_level
                 FROM chat_messages m
                 INNER JOIN users u ON u.ID = m.user_id
                 LEFT JOIN requests r ON r.ID = m.request_id
-                WHERE m.thread_id = ? AND m.ID > ?'
+                WHERE m.thread_id = ? AND m.is_deleted = 0 AND m.ID > ?'
             . ($requestFilter ? ' AND m.request_id = ?' : '')
             . ' ORDER BY m.ID ASC LIMIT ' . $limit;
 
@@ -271,7 +279,7 @@ final class ChatRepository
         $stmt = Database::pdo()->prepare(
             'SELECT ID AS id, message_id, file_name, mime, size
              FROM chat_attachments
-             WHERE message_id IN (' . $placeholders . ')
+             WHERE is_deleted = 0 AND message_id IN (' . $placeholders . ')
              ORDER BY ID ASC'
         );
         $stmt->execute(array_map('intval', $messageIds));
@@ -292,15 +300,111 @@ final class ChatRepository
 
     public function findAttachment(int $id): ?array
     {
-        $stmt = Database::pdo()->prepare('SELECT * FROM chat_attachments WHERE ID = ? LIMIT 1');
+        $stmt = Database::pdo()->prepare('SELECT * FROM chat_attachments WHERE ID = ? AND is_deleted = 0 LIMIT 1');
         $stmt->execute([$id]);
 
         return $stmt->fetch() ?: null;
     }
 
+    public function findMessage(int $id): ?array
+    {
+        $stmt = Database::pdo()->prepare(
+            'SELECT ID AS id, thread_id, user_id, body, created_at, edited_at
+             FROM chat_messages WHERE ID = ? AND is_deleted = 0 LIMIT 1'
+        );
+        $stmt->execute([$id]);
+
+        return $stmt->fetch() ?: null;
+    }
+
+    public function updateBody(int $id, string $body, int $windowMinutes): int
+    {
+        $window = max(0, $windowMinutes);
+        $stmt = Database::pdo()->prepare(
+            'UPDATE chat_messages SET body = ?, edited_at = NOW()
+             WHERE ID = ? AND is_deleted = 0
+               AND created_at >= DATE_SUB(NOW(), INTERVAL ' . $window . ' MINUTE)'
+        );
+        $stmt->execute([$body, $id]);
+
+        return $stmt->rowCount();
+    }
+
+    public function softDeleteMessage(int $id, int $windowMinutes): int
+    {
+        $window = max(0, $windowMinutes);
+        $stmt = Database::pdo()->prepare(
+            'UPDATE chat_messages SET is_deleted = 1, deleted_at = NOW()
+             WHERE ID = ? AND is_deleted = 0
+               AND created_at >= DATE_SUB(NOW(), INTERVAL ' . $window . ' MINUTE)'
+        );
+        $stmt->execute([$id]);
+
+        return $stmt->rowCount();
+    }
+
+    public function refreshLastMessageAt(int $threadId): void
+    {
+        Database::pdo()->prepare(
+            'UPDATE chat_threads SET last_message_at = (
+                SELECT MAX(created_at) FROM chat_messages
+                WHERE thread_id = ? AND is_deleted = 0
+             ) WHERE ID = ?'
+        )->execute([$threadId, $threadId]);
+    }
+
+    /** @return array<int, string> */
+    public function attachmentPathsForMessage(int $messageId): array
+    {
+        $stmt = Database::pdo()->prepare(
+            'SELECT storage_path FROM chat_attachments WHERE message_id = ? AND is_deleted = 0'
+        );
+        $stmt->execute([$messageId]);
+
+        return array_values(array_map(
+            static fn (array $row): string => (string) $row['storage_path'],
+            $stmt->fetchAll() ?: []
+        ));
+    }
+
+    public function softDeleteAttachmentsForMessage(int $messageId): int
+    {
+        $stmt = Database::pdo()->prepare(
+            'UPDATE chat_attachments SET is_deleted = 1 WHERE message_id = ? AND is_deleted = 0'
+        );
+        $stmt->execute([$messageId]);
+
+        return $stmt->rowCount();
+    }
+
+    public function messageInWindow(int $id, int $windowMinutes): bool
+    {
+        $window = max(0, $windowMinutes);
+        $stmt = Database::pdo()->prepare(
+            'SELECT created_at >= DATE_SUB(NOW(), INTERVAL ' . $window . ' MINUTE)
+             FROM chat_messages WHERE ID = ? AND is_deleted = 0 LIMIT 1'
+        );
+        $stmt->execute([$id]);
+
+        return (bool) $stmt->fetchColumn();
+    }
+
+    public function softDeleteAttachment(int $id, int $windowMinutes): int
+    {
+        $window = max(0, $windowMinutes);
+        $stmt = Database::pdo()->prepare(
+            'UPDATE chat_attachments SET is_deleted = 1
+             WHERE ID = ? AND is_deleted = 0
+               AND created_at >= DATE_SUB(NOW(), INTERVAL ' . $window . ' MINUTE)'
+        );
+        $stmt->execute([$id]);
+
+        return $stmt->rowCount();
+    }
+
     public function maxMessageId(int $threadId): int
     {
-        $stmt = Database::pdo()->prepare('SELECT COALESCE(MAX(ID), 0) FROM chat_messages WHERE thread_id = ?');
+        $stmt = Database::pdo()->prepare('SELECT COALESCE(MAX(ID), 0) FROM chat_messages WHERE is_deleted = 0 AND thread_id = ?');
         $stmt->execute([$threadId]);
 
         return (int) $stmt->fetchColumn();

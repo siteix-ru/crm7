@@ -1111,10 +1111,79 @@ const scenarios = [
       await expectVisible(thread, 'нет ни одного треда в чате');
       await thread.click();
 
-      // Только чтение: API удаления отдельного сообщения отсутствует,
-      // поэтому отправка в общем E2E-стенде оставляла бы постоянные записи.
       await expectVisible(page.locator('.messages'), 'не открылась история диалога');
       await expectVisible(page.locator('form.composer textarea'), 'нет поля ввода сообщения');
+    }
+  },
+  {
+    name: 'чат: редактирование и удаление своего сообщения и вложения',
+    role: 'manager',
+    async run(page) {
+      await page.goto(`${BASE}/#/chat`, { waitUntil: 'domcontentloaded' });
+      const thread = page.locator('.threads .thread').first();
+      await expectVisible(thread, 'нет ни одного треда в чате');
+      await thread.click();
+
+      const composer = page.locator('form.composer textarea');
+      await expectVisible(composer, 'нет поля ввода сообщения');
+
+      await page.locator('.attach input').setInputFiles({
+        name: 'e2e-chat.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('e2e chat edit/delete')
+      });
+      const marker = `e2e-${Date.now()}`;
+      await composer.fill(marker);
+      await page.locator('.send').click();
+
+      const message = page.locator('.message.mine').last();
+      await expectVisible(message.locator('.attachment'), 'вложение не появилось в сообщении');
+      await expectVisible(
+        message.getByRole('button', { name: 'Редактировать сообщение' }),
+        'нет кнопки редактирования своего сообщения'
+      );
+
+      await message.getByRole('button', { name: 'Редактировать сообщение' }).click();
+      await page.locator('.message-edit textarea').fill('');
+      assert(
+        await page.getByRole('button', { name: 'Сохранить' }).isDisabled(),
+        'сохранение пустой правки не заблокировано'
+      );
+      await page.locator('.message-edit textarea').press('Escape');
+      assert(
+        (await page.locator('.message-edit').count()) === 0,
+        'Escape не закрыл редактирование'
+      );
+
+      await page.locator('.message.mine').last().getByRole('button', { name: 'Редактировать сообщение' }).click();
+      await page.locator('.message-edit textarea').fill(`${marker}-edited`);
+      await page.getByRole('button', { name: 'Сохранить' }).click();
+      await expectVisible(
+        page.locator('.message.mine').last().locator('.edited'),
+        'нет отметки об изменении сообщения'
+      );
+
+      const edited = page.locator('.message.mine').last();
+      await edited.locator('.attachment-remove').click();
+      const attachmentDialog = page.getByRole('dialog', { name: 'Удалить вложение?' });
+      await expectVisible(attachmentDialog, 'нет подтверждения удаления вложения');
+      await attachmentDialog.getByRole('button', { name: 'Удалить' }).click();
+      await page.waitForTimeout(400);
+      assert(
+        (await page.locator('.message.mine').last().locator('.attachment').count()) === 0,
+        'вложение осталось после удаления'
+      );
+
+      const finalMessage = page.locator('.message.mine').last();
+      await finalMessage.getByRole('button', { name: 'Удалить сообщение' }).click();
+      const messageDialog = page.getByRole('dialog', { name: 'Удалить сообщение?' });
+      await expectVisible(messageDialog, 'нет подтверждения удаления сообщения');
+      await messageDialog.getByRole('button', { name: 'Удалить' }).click();
+      await page.waitForTimeout(400);
+      assert(
+        (await page.getByText(`${marker}-edited`, { exact: true }).count()) === 0,
+        'сообщение осталось после удаления'
+      );
     }
   },
   {
@@ -1540,7 +1609,7 @@ const scenarios = [
       await expectVisible(page.getByText('Последние поиски'), 'нет списка последних поисков');
 
       await page.goto(`${BASE}/#/settings`, { waitUntil: 'domcontentloaded' });
-      await expectVisible(page.getByRole('heading', { name: 'Общие' }), 'не открылись настройки');
+      await expectVisible(page.locator('.settings-nav'), 'не открылись настройки');
       const adminTabs = page.locator('.settings-nav');
       assert(
         (await adminTabs.getByRole('button', { name: 'Поиски номенклатуры' }).count()) === 0,
@@ -1688,7 +1757,7 @@ const scenarios = [
       await expectVisible(page.getByText('auth.login').first(), 'журнал без английского кода действия');
 
       await page.goto(`${BASE}/#/settings`, { waitUntil: 'domcontentloaded' });
-      await expectVisible(page.getByRole('heading', { name: 'Общие' }), 'не открылись настройки');
+      await expectVisible(page.locator('.settings-nav'), 'не открылись настройки');
       assert(
         (await page
           .locator('.settings-nav')
@@ -1703,10 +1772,10 @@ const scenarios = [
     role: 'admin',
     async run(page) {
       await page.goto(`${BASE}/#/settings`, { waitUntil: 'domcontentloaded' });
-      await expectVisible(page.getByRole('heading', { name: 'Общие' }), 'не открылись настройки');
+      await expectVisible(page.locator('.settings-nav'), 'не открылись настройки');
 
       const nav = page.locator('.settings-nav');
-      const items = nav.locator('button, a');
+      const items = nav.locator('.settings-nav-item');
       await expectVisible(
         nav.getByRole('link', { name: 'База данных' }),
         'нет раздела «База данных»'
@@ -1715,7 +1784,7 @@ const scenarios = [
         (await items.locator('svg').count()) >= (await items.count()),
         'не у всех разделов есть иконки'
       );
-      assert((await items.first().innerText()).trim() === 'Общие', 'у раздела нет подписи');
+      assert((await items.first().innerText()).trim() === 'Модули', 'у раздела нет подписи');
       assert((await items.count()) === 6, 'ожидалось шесть основных разделов');
       assert(
         (await nav.getByRole('button', { name: 'Параметры работы' }).count()) === 0,
@@ -1730,16 +1799,17 @@ const scenarios = [
         'раздел «Роли» всё ещё показан'
       );
 
+      await page.goto(`${BASE}/#/organization`, { waitUntil: 'domcontentloaded' });
       await expectVisible(
         page.getByRole('heading', { name: 'Брендинг и реквизиты' }),
-        'не открылись общие настройки'
+        'не открылись настройки организации'
       );
       await expectVisible(
         page.getByLabel(/^Описание системы/),
         'нет поля описания системы'
       );
       await expectVisible(
-        page.getByLabel('Наименование организации'),
+        page.getByLabel('Наименование или ФИО'),
         'нет поля наименования организации'
       );
       await expectVisible(
@@ -1759,7 +1829,8 @@ const scenarios = [
         'отдельный модуль «Корзина» всё ещё показан'
       );
 
-      await nav.getByRole('button', { name: 'Модули', exact: true }).click();
+      await page.goto(`${BASE}/#/settings/modules`, { waitUntil: 'domcontentloaded' });
+      await expectVisible(nav.getByRole('button', { name: 'Модули', exact: true }), 'нет меню модулей');
       await expectVisible(
         nav.locator('.settings-nav-child').first(),
         'в меню модулей нет разделов'
@@ -2276,7 +2347,7 @@ const scenarios = [
         elements.map((row) => ({
           name: row.querySelector('.name')?.textContent?.trim() ?? '',
           warehouse: row.querySelector('.wh')?.textContent?.trim() ?? '',
-          price: row.querySelector('.price')?.textContent?.trim() ?? ''
+          price: (row.querySelector('.price')?.textContent ?? '').replace(/^Цена:\s*/, '').trim()
         }))
       );
 
@@ -2665,13 +2736,12 @@ const scenarios = [
 
       const nav = page.locator('.settings-nav');
 
-      await expectVisible(
-        nav.getByRole('link', { name: 'Общие', exact: true }),
-        'меню настроек не загрузилось'
-      );
+      const modulesButton = nav.getByRole('button', { name: 'Модули', exact: true });
+      await expectVisible(modulesButton, 'меню настроек не загрузилось');
 
-      await nav.getByRole('link', { name: 'Общие', exact: true }).click();
-      await nav.getByRole('button', { name: 'Модули', exact: true }).click();
+      if ((await modulesButton.getAttribute('aria-expanded')) === 'false') {
+        await modulesButton.click();
+      }
       await expectVisible(
         nav.locator('.settings-nav-child').first(),
         'меню модулей не загрузилось',
