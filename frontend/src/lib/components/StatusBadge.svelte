@@ -16,9 +16,14 @@
     border-radius: 999px;
     font-size: 12px;
     font-weight: 500;
-    color: var(--badge-color);
-    background: color-mix(in srgb, var(--badge-color) 12%, white);
-    border: 1px solid color-mix(in srgb, var(--badge-color) 30%, white);
+    color: color-mix(in srgb, var(--badge-color) 80%, var(--text));
+    background: color-mix(in srgb, var(--badge-color) 12%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--badge-color) 30%, var(--border));
     white-space: nowrap;
+  }
+
+  :global(:root[data-theme='dark']) .badge {
+    color: color-mix(in srgb, var(--badge-color) 55%, var(--text));
+    background: color-mix(in srgb, var(--badge-color) 18%, var(--surface));
   }
 </style>

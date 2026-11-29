@@ -32,7 +32,7 @@
   type="button"
   class="dev-badge"
   title={`${label} — нажмите, чтобы скопировать`}
-  aria-label={`Бейдж страницы ${id}${task ? `: ${task}` : ''}`}
+  aria-label={`DEV ${id}${task ? `: ${task}` : ''}`}
   data-dev-page-badge={id}
   onclick={copy}
 >

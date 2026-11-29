@@ -417,6 +417,59 @@ const scenarios = [
     }
   },
   {
+    name: 'заявка: три модалки мета-полей и глубокая ссылка на чат',
+    role: 'manager',
+    async run(page) {
+      await page.goto(`${BASE}/#/requests`, { waitUntil: 'domcontentloaded' });
+      const card = page
+        .locator('[role="row"]')
+        .filter({ has: page.locator('.col-count', { hasText: /[1-9]/ }) })
+        .first()
+        .locator('.row-link');
+      await expectVisible(card, 'нет заявки для проверки модалок');
+      await card.click();
+
+      const menu = page.locator('.toolbar-actions [aria-haspopup="menu"]');
+      const dialogs = [
+        ['Название и описание', 'Название и описание'],
+        ['Приоритет', 'Приоритет заявки'],
+        ['Срок', 'Срок заявки']
+      ];
+
+      for (const [item, title] of dialogs) {
+        await menu.click();
+        await page.getByRole('menuitem', { name: item, exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: title });
+        await expectVisible(dialog, `не открылась модалка «${title}»`);
+        await expectVisible(
+          dialog.getByRole('textbox', { name: /Комментарий/ }),
+          `в модалке «${title}» нет комментария для истории`
+        );
+        await page.keyboard.press('Escape');
+      }
+
+      const id = (page.url().split('/requests/')[1] ?? '').split('?')[0];
+      assert(id !== '', 'не удалось получить ID заявки из URL');
+      const chatRequest = page.waitForRequest(
+        (request) => request.url().includes('/chat/threads/') && request.url().includes('/messages'),
+        { timeout: 5000 }
+      );
+      await page.goto(`${BASE}/#/requests/${id}?tab=chat`, { waitUntil: 'domcontentloaded' });
+      await expectVisible(page.locator('.chat-card'), 'глубокая ссылка на чат не открыла вкладку');
+      await expectVisible(page.locator('.chat-body'), 'чат не загрузился по глубокой ссылке');
+      try {
+        await chatRequest;
+      } catch {
+        throw new Error('глубокая ссылка на чат не вызвала загрузку сообщений');
+      }
+      try {
+        await page.locator('.chat-center').waitFor({ state: 'hidden', timeout: 5000 });
+      } catch {
+        throw new Error('чат по глубокой ссылке остался в состоянии загрузки');
+      }
+    }
+  },
+  {
     name: 'заявка: ARIA и клавиатурная навигация по вкладкам',
     role: 'manager',
     smoke: true,

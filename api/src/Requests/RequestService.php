@@ -1119,7 +1119,6 @@ final class RequestService
         $version = isset($input['version']) ? (int) $input['version'] : null;
         $comment = trim((string) ($input['comment'] ?? ''));
         $dueChanged = false;
-        $metaChanged = false;
 
         $pdo = Database::pdo();
         $lockedRequest = 0;
@@ -1180,7 +1179,6 @@ final class RequestService
             $bodyChanged = $newBody !== (string) ($request['body'] ?? '');
 
             if ($subjectChanged || $bodyChanged) {
-                $metaChanged = true;
                 $this->requests->updateDetails($id, $newSubject, $newBody);
 
                 if ($subjectChanged) {
@@ -1212,7 +1210,6 @@ final class RequestService
                 }
 
                 if ($candidate !== (int) $request['priority']) {
-                    $metaChanged = true;
                     $this->requests->updatePriority($id, $candidate);
 
                     $this->activities->add(
@@ -1298,7 +1295,7 @@ final class RequestService
                 }
             }
 
-            if ($comment !== '' && !$dueChanged && $isStaff && $metaChanged) {
+            if ($comment !== '' && !$dueChanged && $isStaff) {
                 if (mb_strlen($comment) < 3) {
                     throw new HttpException(422, 'validation_error', 'Комментарий слишком короткий');
                 }

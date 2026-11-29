@@ -115,12 +115,73 @@
     router.navigate(`${router.current.path}?${params.toString()}`, true);
   }
 
+  function isTabAllowed(tab: CardTab): boolean {
+    if (!detail) {
+      return false;
+    }
+
+    if (tab === 'client') {
+      return isStaff;
+    }
+
+    if (tab === 'comments') {
+      return detail.can.comment || detail.can.activity;
+    }
+
+    return true;
+  }
+
+  async function loadStatuses(): Promise<void> {
+    if (statusesLoading) {
+      return;
+    }
+
+    statusesLoading = true;
+
+    try {
+      statuses = await listStatuses();
+      statusesError = false;
+    } catch {
+      statuses = [];
+      statusesError = true;
+    } finally {
+      statusesLoading = false;
+    }
+  }
+
+  async function loadManagers(): Promise<void> {
+    if (managersLoading) {
+      return;
+    }
+
+    managersLoading = true;
+
+    try {
+      const data = await listManagers();
+      managers = data.items;
+      managersError = false;
+    } catch {
+      managers = [];
+      managersError = true;
+    } finally {
+      managersLoading = false;
+    }
+  }
+
   $effect(() => {
     const fromUrl = router.current.query.get('tab');
 
-    if (isCardTab(fromUrl) && fromUrl !== cardTab) {
-      cardTab = fromUrl;
+    if (!isCardTab(fromUrl) || fromUrl === cardTab || !detail) {
+      return;
     }
+
+    if (!isTabAllowed(fromUrl)) {
+      cardTab = 'request';
+      syncTabUrl('request');
+      return;
+    }
+
+    void openCardTab(fromUrl);
   });
 
   const cardReturnFrom = $derived(
@@ -134,6 +195,11 @@
   let transferOpen = $state(false);
   let hideEventFromClient = $state(true);
   let actionNotice = $state('');
+  let statusesError = $state(false);
+  let managersError = $state(false);
+  let statusesLoading = $state(false);
+  let managersLoading = $state(false);
+  let lastExternalNoticeVersion = 0;
   let activityTypes = $state<ActivityType[]>([]);
 
   type HistoryItem = {
@@ -213,6 +279,7 @@
   let itemModalError = $state('');
   let expandedItems = $state<Set<number>>(new Set());
   let descriptionExpanded = $state(false);
+  let viewsExpanded = $state(false);
 
   let deleteOpen = $state(false);
   let deleteItemId = $state(0);
@@ -712,21 +779,21 @@
   let autoRefreshBusy = false;
 
   onMount(() => {
-    void load();
-    void listStatuses()
-      .then((data) => {
-        statuses = data;
-      })
-      .catch(() => {
-        statuses = [];
-      });
-    void listManagers()
-      .then((data) => {
-        managers = data.items;
-      })
-      .catch(() => {
-        managers = [];
-      });
+    void loadStatuses();
+    void loadManagers();
+    void load().then(() => {
+      if (!detail) {
+        return;
+      }
+
+      if (!isTabAllowed(cardTab)) {
+        cardTab = 'request';
+        syncTabUrl('request');
+        return;
+      }
+
+      void openCardTab(cardTab);
+    });
     void listActivityTypes()
       .then((data) => {
         activityTypes = data;
@@ -832,10 +899,13 @@
         && !force
         && previousVersion !== null
         && data.request.version > previousVersion
-        && actionNotice === ''
-        && actionError === ''
+        && data.request.version !== lastExternalNoticeVersion
       ) {
-        actionNotice = 'Заявка обновлена: есть изменения от других пользователей';
+        lastExternalNoticeVersion = data.request.version;
+
+        if (actionError === '') {
+          actionNotice = 'Заявка обновлена: есть изменения от других пользователей';
+        }
       }
 
       try {
@@ -1011,7 +1081,11 @@
         actionError = cause.code === 'version_conflict'
           ? 'Заявка изменена другим пользователем. Проверьте новые данные и повторите действие — введённое сохранено.'
           : cause.message;
-        void load({ silent: true, force: true });
+        void load({ silent: true, force: true }).then(() => {
+          if (detail) {
+            pickerVersion = detail.request.version;
+          }
+        });
         return;
       }
 
@@ -1284,17 +1358,29 @@
       return;
     }
 
+    const comment = textEditComment.trim();
+    const changed = subject !== detail.request.subject || bodyDraft.trim() !== detail.request.body;
+
+    if (comment !== '' && [...comment].length < 3) {
+      actionError = 'Комментарий слишком короткий — минимум 3 символа';
+      return;
+    }
+
     metaBusy = true;
     actionError = '';
 
     try {
       detail = await updateRequestMeta(
         id,
-        { subject, body: bodyDraft.trim(), comment: textEditComment.trim() },
+        { subject, body: bodyDraft.trim(), comment },
         detail.request.version
       );
       textEditOpen = false;
-      actionNotice = 'Название и описание обновлены';
+      actionNotice = changed
+        ? 'Название и описание обновлены'
+        : comment !== ''
+          ? 'Комментарий добавлен в историю'
+          : 'Изменений нет';
     } catch (cause) {
       handleActionError(cause, 'Не удалось обновить название и описание');
     } finally {
@@ -1318,17 +1404,29 @@
       return;
     }
 
+    const comment = priorityEditComment.trim();
+    const changed = metaPriority !== detail.request.priority;
+
+    if (comment !== '' && [...comment].length < 3) {
+      actionError = 'Комментарий слишком короткий — минимум 3 символа';
+      return;
+    }
+
     metaBusy = true;
     actionError = '';
 
     try {
       detail = await updateRequestMeta(
         id,
-        { priority: metaPriority, comment: priorityEditComment.trim() },
+        { priority: metaPriority, comment },
         detail.request.version
       );
       priorityEditOpen = false;
-      actionNotice = 'Приоритет обновлён';
+      actionNotice = changed
+        ? 'Приоритет обновлён'
+        : comment !== ''
+          ? 'Комментарий добавлен в историю'
+          : 'Изменений нет';
     } catch (cause) {
       handleActionError(cause, 'Не удалось изменить приоритет');
     } finally {
@@ -1357,13 +1455,16 @@
       return;
     }
 
-    if (metaDue === toLocalInput(detail.request.due_at)) {
+    const comment = dueEditComment.trim();
+    const changed = metaDue !== toLocalInput(detail.request.due_at);
+
+    if (!changed && comment === '') {
       dueEditOpen = false;
       return;
     }
 
-    if (dueEditComment.trim().length < 3) {
-      actionError = 'При изменении срока укажите комментарий (не менее 3 символов)';
+    if ([...comment].length < 3) {
+      actionError = 'Укажите комментарий (не менее 3 символов)';
       return;
     }
 
@@ -1373,11 +1474,13 @@
     try {
       detail = await updateRequestMeta(
         id,
-        { due_at: metaDue, comment: dueEditComment.trim() },
+        { due_at: metaDue, comment },
         detail.request.version
       );
       dueEditOpen = false;
-      actionNotice = 'Срок обновлён';
+      actionNotice = changed
+        ? 'Срок обновлён'
+        : 'Комментарий добавлен в историю';
     } catch (cause) {
       handleActionError(cause, 'Не удалось изменить срок');
     } finally {
@@ -1422,6 +1525,17 @@
 
   const transferableManagers = $derived(
     managers.filter((manager) => manager.id !== detail?.request.manager?.id)
+  );
+
+  const statusDialogAnnouncement = $derived(
+    statusesError ? 'Не удалось загрузить статусы.' : actionError
+  );
+  const managerDialogAnnouncement = $derived(
+    managersError
+      ? 'Не удалось загрузить менеджеров.'
+      : managers.length === 0
+        ? 'Нет доступных менеджеров.'
+        : actionError
   );
 
   async function submitTransfer(): Promise<void> {
@@ -1661,7 +1775,7 @@
 <section class="page page-wide">
   {#snippet modalError()}
     {#if actionError}
-      <div class="alert modal-error" role="alert">{actionError}</div>
+      <div class="alert modal-error">{actionError}</div>
     {/if}
   {/snippet}
 
@@ -1705,7 +1819,7 @@
   {/if}
 
   {#if actionError}
-    <div class="alert" role="alert">
+    <div class="alert" role={anyModalOpen() ? undefined : 'alert'}>
       <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
       <span>{actionError}</span>
       <button
@@ -1793,7 +1907,7 @@
 
     {#snippet historyAssignments(requestDetail: RequestDetail)}
       {#if requestDetail.assignments.length === 0}
-        <p class="muted">Передач пока не было</p>
+        <EmptyState icon="user" title="Передач пока не было" />
       {:else}
         <ul class="assignments">
           {#each requestDetail.assignments as record (record.id)}
@@ -1816,10 +1930,10 @@
 
     {#snippet historyViews(requestDetail: RequestDetail)}
       {#if requestDetail.views.length === 0}
-        <p class="muted">Заявку ещё никто не открывал</p>
+        <EmptyState icon="view" title="Заявку ещё никто не открывал" />
       {:else}
         <ul class="assignments">
-          {#each requestDetail.views as view (view.id)}
+          {#each (viewsExpanded ? requestDetail.views : requestDetail.views.slice(0, 8)) as view (view.id)}
             <li>
               <div class="t-head">
                 <strong>{view.user.name}</strong>
@@ -1828,6 +1942,16 @@
             </li>
           {/each}
         </ul>
+        {#if requestDetail.views.length > 8}
+          <button
+            type="button"
+            class="link-btn"
+            aria-expanded={viewsExpanded}
+            onclick={() => (viewsExpanded = !viewsExpanded)}
+          >
+            {viewsExpanded ? 'Свернуть' : `Показать все (${requestDetail.views.length})`}
+          </button>
+        {/if}
       {/if}
     {/snippet}
 
@@ -2374,14 +2498,14 @@
           </div>
         {/if}
 
-        {#if detail && isStaff && detail.assignments.length > 0}
+        {#if detail && isStaff}
           <section class="history-section">
             <h3>Передачи</h3>
             {@render historyAssignments(detail)}
           </section>
         {/if}
 
-        {#if detail && isStaff && detail.views.length > 0}
+        {#if detail && isStaff}
           <section class="history-section">
             <h3>Просмотры</h3>
             {@render historyViews(detail)}
@@ -2669,7 +2793,7 @@
       </div>
 
       {#if cardTab === 'request'}
-      <aside class="side">
+      <div class="side">
         {#if cardTab === 'request' && detail.request.body.trim() !== ''}
           <div class="card side-description-card">
             <div class="card-head">
@@ -2748,7 +2872,7 @@
           </dl>
         </div>
 
-      </aside>
+      </div>
       {/if}
     </div>
 
@@ -2762,22 +2886,39 @@
         {@render modalError()}
         <p class="muted">{itemModalName}</p>
 
-        <div class="qty-row">
-          <button type="button" class="step" aria-label="Уменьшить" onclick={() => changeItemQty(-1)}>−</button>
+        <div class="qty-box" role="group" aria-label={`Количество: ${itemModalName}`}>
+          <button
+            type="button"
+            class="step"
+            title="Уменьшить"
+            aria-label="Уменьшить"
+            onclick={() => changeItemQty(-1)}
+          >
+            <Icon name="minus" size={14} />
+          </button>
           <input
             class="qty-input"
             type="number"
+            inputmode="decimal"
             min="0.001"
             step="any"
             bind:value={itemModalQty}
             aria-label="Количество"
           />
-          <button type="button" class="step" aria-label="Увеличить" onclick={() => changeItemQty(1)}>+</button>
           {#if itemModalUnit}<span class="qty-unit">{itemModalUnit}</span>{/if}
+          <button
+            type="button"
+            class="step"
+            title="Увеличить"
+            aria-label="Увеличить"
+            onclick={() => changeItemQty(1)}
+          >
+            <Icon name="plus" size={14} />
+          </button>
         </div>
 
         {#if itemModalError}
-          <div class="alert modal-error" role="alert">{itemModalError}</div>
+          <div class="alert modal-error">{itemModalError}</div>
         {/if}
 
         <div class="modal-actions">
@@ -2861,11 +3002,21 @@
     <Modal
       open={statusOpen}
       title="Изменить статус"
-      announcement={actionError}
+      announcement={statusDialogAnnouncement}
       onclose={() => (statusOpen = false)}
     >
       <div class="form">
         {@render modalError()}
+        {#if statusesError}
+          <div class="alert modal-error">
+            Не удалось загрузить статусы.
+            <button type="button" class="link-btn" disabled={statusesLoading} onclick={() => void loadStatuses()}>
+              Повторить
+            </button>
+          </div>
+        {:else if detail.can.transition_to.length > 0 && selectableStatuses.length === 0}
+          <p class="muted">Нет доступных статусов для перевода.</p>
+        {/if}
         <p class="muted">Текущий статус: {detail.request.status.title}</p>
 
         <form class="form" onsubmit={submitTransition}>
@@ -3034,11 +3185,23 @@
     <Modal
       open={transferOpen}
       title="Изменить менеджера"
-      announcement={actionError}
+      announcement={managerDialogAnnouncement}
       onclose={() => (transferOpen = false)}
     >
       <div class="form">
         {@render modalError()}
+        {#if managersError}
+          <div class="alert modal-error">
+            Не удалось загрузить менеджеров.
+            <button type="button" class="link-btn" disabled={managersLoading} onclick={() => void loadManagers()}>
+              Повторить
+            </button>
+          </div>
+        {:else if managers.length === 0}
+          <p class="muted">Нет доступных менеджеров.</p>
+        {:else if transferableManagers.length === 0}
+          <p class="muted">Нет других менеджеров для передачи.</p>
+        {/if}
         <p class="muted">
           Текущий менеджер: {detail.request.manager?.name ?? 'не назначен'}
         </p>
@@ -3250,13 +3413,13 @@
 
   .client-facts dt {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 
   .client-facts dd {
     margin: 0;
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--font-md);
     overflow-wrap: anywhere;
   }
 
@@ -3285,7 +3448,7 @@
       grid-template-columns: minmax(0, 1fr);
     }
 
-    /* Ключевые факты и композер событий идут до длинной ленты/состава. */
+    /* Блок «Описание»/«Параметры» идёт до состава и ленты истории. */
     .side {
       order: -1;
     }
@@ -3348,7 +3511,7 @@
     border-radius: 999px;
     background: var(--danger-bg);
     color: var(--danger);
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 500;
   }
 
@@ -3376,7 +3539,7 @@
     border: none;
     background: none;
     font: inherit;
-    font-size: 13px;
+    font-size: var(--font-sm);
     color: var(--primary);
     cursor: pointer;
     white-space: nowrap;
@@ -3388,7 +3551,7 @@
 
   .overview-text {
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--font-md);
     line-height: 1.55;
     white-space: pre-wrap;
   }
@@ -3407,7 +3570,7 @@
 
   .side-description-more {
     align-self: flex-start;
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 
   .side-contact {
@@ -3435,14 +3598,14 @@
   .side-info dt {
     flex: 0 0 auto;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .side-info dd {
     flex: 1;
     min-width: 0;
     margin: 0;
-    font-size: 14px;
+    font-size: var(--font-md);
     font-weight: 500;
     text-align: right;
   }
@@ -3472,7 +3635,7 @@
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-sm);
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--font-md);
     font-weight: 500;
   }
 
@@ -3485,11 +3648,11 @@
     border-radius: var(--radius-md);
     background: var(--warning-bg, var(--fill-tertiary));
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .modal-error {
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .notice {
@@ -3521,24 +3684,39 @@
     color: var(--danger);
   }
 
-  .step {
+  .qty-box {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: 50%;
+    gap: 4px;
+    height: var(--control-height);
+    padding: 0 4px;
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius-sm);
     background: var(--surface);
+  }
+
+  .qty-box:focus-within {
+    border-color: var(--primary-border);
+    box-shadow: inset 0 0 0 2px var(--focus-soft);
+  }
+
+  .step {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-xs);
+    background: transparent;
     color: var(--text);
-    font-size: 16px;
-    line-height: 1;
     cursor: pointer;
   }
 
-  .step:hover {
-    border-color: var(--primary);
+  .step:hover:not(:disabled) {
+    background: var(--fill-hover);
     color: var(--primary);
   }
 
@@ -3567,7 +3745,7 @@
 
   .items-meta {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     white-space: nowrap;
   }
 
@@ -3628,7 +3806,7 @@
     gap: var(--space-3);
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);
-    font-size: 14px;
+    font-size: var(--font-md);
     transition: background 0.12s ease;
   }
 
@@ -3648,7 +3826,7 @@
 
   .it-head {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     border-bottom-width: 2px;
   }
 
@@ -3695,7 +3873,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg);
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--font-sm);
     white-space: pre-wrap;
   }
 
@@ -3729,7 +3907,7 @@
   .it-wh {
     min-width: 0;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3739,7 +3917,7 @@
   .it-sum {
     text-align: right;
     white-space: nowrap;
-    font-size: 13px;
+    font-size: var(--font-sm);
     font-variant-numeric: tabular-nums;
   }
 
@@ -3767,7 +3945,7 @@
     flex-wrap: wrap;
     gap: 4px var(--space-3);
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 
   .items-total-sum {
@@ -3777,7 +3955,7 @@
   }
 
   .items-total-sum strong {
-    font-size: 18px;
+    font-size: var(--font-lg);
     font-variant-numeric: tabular-nums;
   }
 
@@ -3887,7 +4065,7 @@
     height: 26px;
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: 50%;
+    border-radius: var(--radius-sm);
     background: var(--surface);
     color: var(--muted);
     line-height: 1;
@@ -3899,32 +4077,31 @@
     color: var(--danger);
   }
 
-  .qty-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
   .qty-input {
-    width: 110px;
-    padding: 9px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
+    flex: 0 0 90px;
+    width: 90px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
     font: inherit;
+    font-size: var(--font-md);
+    font-variant-numeric: tabular-nums;
     text-align: center;
+    outline: none;
+    appearance: textfield;
   }
 
-  .qty-input:focus {
-    border-color: var(--primary-border);
-    outline: none;
-    box-shadow: inset 0 0 0 2px var(--focus-soft);
+  .qty-input::-webkit-inner-spin-button,
+  .qty-input::-webkit-outer-spin-button {
+    margin: 0;
+    -webkit-appearance: none;
   }
 
   .qty-unit {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--font-sm);
+    white-space: nowrap;
   }
 
   .card {
@@ -4111,7 +4288,7 @@
     border-radius: var(--radius-sm);
     background: var(--primary-bg);
     color: var(--primary);
-    font-size: 10px;
+    font-size: var(--font-xs);
     font-weight: 700;
     letter-spacing: 0.04em;
   }
@@ -4139,7 +4316,7 @@
     background: none;
     color: var(--primary);
     cursor: pointer;
-    font-size: 14px;
+    font-size: var(--font-md);
     font-weight: 500;
     text-align: left;
     overflow: hidden;
@@ -4148,14 +4325,14 @@
   }
 
   .file-meta {
-    font-size: 12px;
+    font-size: var(--font-xs);
     color: var(--muted);
   }
 
   .file-comment {
     margin-top: 4px;
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--font-sm);
     line-height: 1.45;
     white-space: pre-wrap;
   }
@@ -4182,7 +4359,7 @@
   }
 
   .file-action:hover:not(:disabled) {
-    background: rgba(0, 0, 0, 0.06);
+    background: var(--fill-hover);
     color: var(--primary);
   }
 
@@ -4200,16 +4377,15 @@
 
   .a-route {
     color: var(--primary);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   h2 {
     margin: 0;
-    font-size: 16px;
   }
 
   dt {
-    font-size: 12px;
+    font-size: var(--font-xs);
     color: var(--muted);
   }
 
@@ -4250,18 +4426,18 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--space-2);
-    font-size: 14px;
+    font-size: var(--font-md);
   }
 
   .t-date {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     margin-left: auto;
   }
 
   .t-comment {
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--font-md);
     white-space: pre-wrap;
   }
 
@@ -4283,7 +4459,7 @@
     margin-left: auto;
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: 50%;
+    border-radius: var(--radius-sm);
     background: var(--surface);
     color: var(--muted);
     cursor: pointer;
@@ -4310,7 +4486,7 @@
     background: var(--surface);
     box-shadow: var(--shadow-md);
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     line-height: 1.5;
   }
 
@@ -4319,7 +4495,7 @@
     align-items: center;
     gap: 6px;
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--font-sm);
     font-weight: 600;
   }
 
@@ -4348,7 +4524,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg);
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--font-sm);
     cursor: pointer;
     transition: border-color 0.15s ease, background-color 0.15s ease;
   }
@@ -4385,7 +4561,7 @@
 
   .visibility-hint {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     line-height: 1.35;
   }
 
@@ -4398,7 +4574,7 @@
     border-radius: 999px;
     background: var(--bg);
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--font-xs);
   }
 
   .file-delete-name {
@@ -4452,20 +4628,20 @@
   .files-upload-hint {
     margin: 0 0 var(--space-2);
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     line-height: 1.4;
   }
 
   .files-upload-hint .link-btn {
     display: inline;
-    font-size: 12px;
+    font-size: var(--font-xs);
     white-space: normal;
   }
 
   .event-composer-hint {
     margin: 0 0 var(--space-3);
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     line-height: 1.4;
   }
 
@@ -4510,7 +4686,7 @@
   .files-dropzone-title {
     margin-top: 2px;
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--font-md);
     font-weight: 600;
   }
 
@@ -4520,7 +4696,7 @@
 
   .files-dropzone-hint {
     max-width: 26ch;
-    font-size: 12px;
+    font-size: var(--font-xs);
     line-height: 1.35;
   }
 
@@ -4546,14 +4722,14 @@
   .files-selected-name {
     overflow: hidden;
     color: var(--text);
-    font-size: 12px;
+    font-size: var(--font-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .files-selected-size {
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--font-xs);
   }
 
   .files-selected-remove {
@@ -4572,7 +4748,7 @@
   }
 
   .files-selected-remove:hover:not(:disabled) {
-    background: rgba(0, 0, 0, 0.06);
+    background: var(--fill-hover);
     color: var(--text);
   }
 
@@ -4584,7 +4760,7 @@
     border-radius: var(--radius-sm);
     background: var(--surface);
     color: var(--primary);
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 500;
     cursor: pointer;
   }
@@ -4594,12 +4770,12 @@
   }
 
   .files-upload-form .field {
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 
   .files-upload-form .field textarea {
     padding: 7px 10px;
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .files-upload-actions {
@@ -4620,7 +4796,7 @@
     border-radius: var(--radius-sm);
     background: var(--surface);
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--font-sm);
     font-weight: 500;
   }
 
@@ -4654,7 +4830,7 @@
     align-self: flex-start;
     gap: 6px;
     margin-top: var(--space-2);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .discussion {
@@ -4680,7 +4856,7 @@
     border-radius: 999px;
     background: var(--bg);
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--font-xs);
     font-weight: 600;
   }
 
@@ -4692,7 +4868,7 @@
 
   .history-section h3 {
     margin: 0 0 var(--space-3);
-    font-size: 14px;
+    font-size: var(--font-md);
     color: var(--muted);
   }
 
@@ -4738,17 +4914,17 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: 4px var(--space-2);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .di-kind {
     color: var(--primary);
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 600;
   }
 
   .di-kind.activity {
-    color: var(--success);
+    color: var(--success-text);
   }
 
   .di-shared {
@@ -4756,7 +4932,7 @@
     border-radius: 999px;
     background: var(--success-bg);
     color: var(--success-text);
-    font-size: 11px;
+    font-size: var(--font-xs);
     font-weight: 500;
   }
 
@@ -4767,14 +4943,14 @@
   .di-time {
     margin-left: auto;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     white-space: nowrap;
   }
 
   .di-body {
     margin-top: 4px;
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--font-md);
     line-height: 1.45;
     white-space: pre-wrap;
   }
@@ -4789,7 +4965,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    font-size: 13px;
+    font-size: var(--font-sm);
     color: var(--muted);
   }
 
@@ -4823,7 +4999,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    font-size: 14px;
+    font-size: var(--font-md);
   }
 
   .muted {
@@ -4866,7 +5042,7 @@
     display: flex;
     justify-content: space-between;
     gap: var(--space-2);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .lot-level-nums {
@@ -4874,7 +5050,7 @@
     flex-wrap: wrap;
     gap: var(--space-3);
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 
   .lot-level-nums strong {
@@ -4889,7 +5065,7 @@
 
   .lots-subtitle {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--font-sm);
     font-weight: 600;
   }
 
@@ -4903,7 +5079,7 @@
     display: flex;
     justify-content: space-between;
     gap: var(--space-2);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .lots-table {
@@ -4918,7 +5094,7 @@
     gap: var(--space-2);
     padding: 6px 10px;
     border-bottom: 1px solid var(--border-secondary);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .lot-row:last-child {
@@ -4928,7 +5104,7 @@
   .lot-head {
     background: var(--fill-tertiary);
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 
   .lot-qty {
@@ -4979,7 +5155,7 @@
   @media (max-width: 480px) {
     .req-id,
     .req-date {
-      font-size: 15px;
+      font-size: var(--font-lg);
     }
 
     :global(.toolbar-actions .trigger-label) {
@@ -5001,6 +5177,11 @@
     .file-action,
     .step {
       min-width: 44px;
+      min-height: 44px;
+    }
+
+    .qty-box,
+    .qty-input {
       min-height: 44px;
     }
   }

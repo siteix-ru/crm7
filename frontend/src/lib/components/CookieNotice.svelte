@@ -192,7 +192,7 @@
     }
 
     .accept {
-      min-height: 36px;
+      min-height: 44px;
       padding: 0 var(--space-2);
     }
 
