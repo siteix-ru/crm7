@@ -16,6 +16,7 @@
   import { appSettings } from '../lib/stores/app-settings.svelte';
   import { cart } from '../lib/stores/cart.svelte';
   import { router } from '../lib/router.svelte';
+  import { withReturnTo } from '../lib/navigation-context';
   import { ITEMS_SORT_OPTIONS, sortItems, type ItemsSortKey } from '../lib/items-sort';
   import { formatPrice } from '../lib/format';
   import Button from '../lib/components/ui/Button.svelte';
@@ -605,7 +606,9 @@ let paramsOpen = $state(true);
         cart.clear();
       }
 
-      router.navigate(`/requests/${data.request.id}`);
+      const created = `/requests/${data.request.id}`;
+      const source = router.current.query.get('returnTo');
+      router.navigate(source ? withReturnTo(created, source) : created);
     } catch (cause) {
       error = cause instanceof ApiError ? cause.message : 'Не удалось создать заявку';
     } finally {

@@ -27,6 +27,22 @@ describe('items-sort helpers', () => {
     expect(sortItems(items, 'qty_desc').map((item) => item.quantity)).toEqual([10, 5, 2]);
   });
 
+  it('применяет несколько условий по порядку', () => {
+    expect(sortItems(items, 'warehouse_asc,qty_asc').map((item) => item.name)).toEqual([
+      'Гайка',
+      'Шайба',
+      'Болт'
+    ]);
+
+    const tied: SortableItem[] = [
+      { name: 'A', quantity: 5, warehouse_name: 'W1' },
+      { name: 'B', quantity: 5, warehouse_name: 'W2' }
+    ];
+
+    expect(sortItems(tied, 'qty_asc,warehouse_desc').map((item) => item.name)).toEqual(['B', 'A']);
+    expect(sortItems(tied, 'qty_asc,warehouse_asc').map((item) => item.name)).toEqual(['A', 'B']);
+  });
+
   it('не мутирует исходный массив', () => {
     const source = [...items];
     sortItems(source, 'qty_desc');

@@ -11,6 +11,7 @@
     label: string;
     icon?: string;
     checked?: boolean;
+    radio?: boolean;
     disabled?: boolean;
     separator?: boolean;
     dialog?: boolean;
@@ -33,9 +34,21 @@
     label?: string;
     items: ToolbarMenuItem[];
     search?: SearchConfig;
+    triggerLabel?: string;
+    triggerIcon?: string;
+    triggerCount?: number;
+    menuAlign?: 'start' | 'end';
   }
 
-  let { label = 'Действия страницы', items, search }: Props = $props();
+  let {
+    label = 'Действия страницы',
+    items,
+    search,
+    triggerLabel = '',
+    triggerIcon = 'more',
+    triggerCount,
+    menuAlign = 'end'
+  }: Props = $props();
 
   let open = $state(false);
   let root = $state<HTMLDivElement | null>(null);
@@ -64,7 +77,7 @@
   function menuItems(): HTMLElement[] {
     return Array.from(
       root?.querySelectorAll<HTMLElement>(
-        '[role="menuitem"]:not([disabled]), [role="menuitemcheckbox"]:not([disabled])'
+        '[role="menuitem"]:not([disabled]), [role="menuitemcheckbox"]:not([disabled]), [role="menuitemradio"]:not([disabled])'
       ) ?? []
     );
   }
@@ -250,17 +263,32 @@
   <button
     type="button"
     class="menu-trigger"
-    title={label}
-    aria-label={label}
+    class:labelled={triggerLabel !== ''}
+    title={triggerLabel !== '' ? `${label}: ${triggerLabel}` : label}
+    aria-label={triggerLabel !== ''
+      ? `${label}: ${triggerLabel}${triggerCount ? `, ${triggerCount}` : ''}`
+      : label}
     aria-haspopup="menu"
     aria-expanded={open}
     onclick={() => void toggle()}
   >
-    <Icon name="more" size={16} />
+    <Icon name={triggerIcon} size={16} />
+    {#if triggerLabel !== ''}<span class="trigger-label">{triggerLabel}</span>{/if}
+    {#if triggerCount}
+      <span class="trigger-count">{triggerCount > 99 ? '99+' : triggerCount}</span>
+    {/if}
+    {#if triggerLabel !== ''}<Icon name="arrow-down" size={14} />{/if}
   </button>
 
   {#if open}
-    <div class="menu" role="menu" aria-label={label} tabindex="-1" onkeydown={onKeydown}>
+    <div
+      class="menu"
+      class:align-start={menuAlign === 'start'}
+      role="menu"
+      aria-label={label}
+      tabindex="-1"
+      onkeydown={onKeydown}
+    >
       {#if search}
         <button type="button" class="menu-item" role="menuitem" onclick={openSearch}>
           <Icon name="search" size={16} />
@@ -274,7 +302,22 @@
           <div class="menu-separator" role="separator"></div>
         {/if}
         {#if !item.separator}
-          {#if item.checked === undefined}
+          {#if item.radio}
+            <button
+              type="button"
+              class="menu-item"
+              class:current={item.checked === true}
+              role="menuitemradio"
+              aria-checked={item.checked === true}
+              aria-label={item.count ? `${item.label}, ${item.count}` : undefined}
+              disabled={item.disabled}
+              onclick={() => run(item)}
+            >
+              {#if item.icon}<Icon name={item.icon} size={16} />{/if}
+              <span>{item.label}</span>
+              {#if item.count}<span class="menu-item-count" aria-hidden="true">{item.count}</span>{/if}
+            </button>
+          {:else if item.checked === undefined}
             <button
               type="button"
               class="menu-item"
@@ -407,11 +450,37 @@
     color: var(--primary-hover);
   }
 
+  .menu-trigger.labelled {
+    width: auto;
+    gap: 6px;
+    padding: 0 10px;
+  }
+
+  .trigger-label {
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .trigger-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--primary-bg);
+    color: var(--primary);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
   .menu {
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
-    z-index: 20;
+    z-index: 60;
     display: flex;
     flex-direction: column;
     min-width: min(260px, calc(100vw - 32px));
@@ -422,6 +491,11 @@
     border-radius: var(--radius-sm);
     background: var(--surface);
     box-shadow: var(--shadow-md);
+  }
+
+  .menu.align-start {
+    right: auto;
+    left: 0;
   }
 
   .menu-item {
@@ -442,6 +516,17 @@
 
   .menu-item:hover:not(:disabled) {
     background: var(--fill-tertiary);
+  }
+
+  .menu-item.current {
+    background: var(--primary-bg);
+    color: var(--primary);
+    font-weight: 600;
+  }
+
+  .menu-item.current .menu-item-count {
+    background: var(--primary);
+    color: var(--on-primary);
   }
 
   .menu-item:disabled {

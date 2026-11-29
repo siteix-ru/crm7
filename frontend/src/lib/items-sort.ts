@@ -37,16 +37,36 @@ function byName(a: SortableItem, b: SortableItem): number {
 const comparators: Record<Exclude<ItemsSortKey, 'natural'>, Comparator> = {
   name_asc: byName,
   name_desc: (a, b) => byName(b, a),
-  warehouse_asc: (a, b) => warehouseText(a).localeCompare(warehouseText(b), 'ru') || byName(a, b),
-  warehouse_desc: (a, b) => warehouseText(b).localeCompare(warehouseText(a), 'ru') || byName(a, b),
-  qty_desc: (a, b) => b.quantity - a.quantity || byName(a, b),
-  qty_asc: (a, b) => a.quantity - b.quantity || byName(a, b)
+  warehouse_asc: (a, b) => warehouseText(a).localeCompare(warehouseText(b), 'ru'),
+  warehouse_desc: (a, b) => warehouseText(b).localeCompare(warehouseText(a), 'ru'),
+  qty_desc: (a, b) => b.quantity - a.quantity,
+  qty_asc: (a, b) => a.quantity - b.quantity
 };
 
-export function sortItems<T extends SortableItem>(items: T[], sort: ItemsSortKey): T[] {
-  if (sort === 'natural') {
+export function sortItems<T extends SortableItem>(items: T[], sort: ItemsSortKey | string): T[] {
+  const terms = String(sort)
+    .split(',')
+    .map((term) => term.trim())
+    .filter((term) => term !== '' && term !== 'natural');
+
+  if (terms.length === 0) {
     return items;
   }
 
-  return [...items].sort(comparators[sort]);
+  return [...items].sort((a, b) => {
+    for (const term of terms) {
+      const comparator = comparators[term as Exclude<ItemsSortKey, 'natural'>];
+
+      if (comparator) {
+        const result = comparator(a, b);
+
+        if (result !== 0) {
+          return result;
+        }
+      }
+    }
+
+    // Стабильный последний критерий — только здесь, чтобы не перебивать остальные термины.
+    return byName(a, b);
+  });
 }

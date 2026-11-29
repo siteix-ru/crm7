@@ -1117,6 +1117,9 @@ final class RequestService
     public function updateMeta(array $user, array $capabilities, int $id, array $input): array
     {
         $version = isset($input['version']) ? (int) $input['version'] : null;
+        $comment = trim((string) ($input['comment'] ?? ''));
+        $dueChanged = false;
+        $metaChanged = false;
 
         $pdo = Database::pdo();
         $lockedRequest = 0;
@@ -1177,6 +1180,7 @@ final class RequestService
             $bodyChanged = $newBody !== (string) ($request['body'] ?? '');
 
             if ($subjectChanged || $bodyChanged) {
+                $metaChanged = true;
                 $this->requests->updateDetails($id, $newSubject, $newBody);
 
                 if ($subjectChanged) {
@@ -1208,6 +1212,7 @@ final class RequestService
                 }
 
                 if ($candidate !== (int) $request['priority']) {
+                    $metaChanged = true;
                     $this->requests->updatePriority($id, $candidate);
 
                     $this->activities->add(
@@ -1249,7 +1254,7 @@ final class RequestService
                     : null;
 
                 if ($dueAt !== $current) {
-                    $comment = trim((string) ($input['comment'] ?? ''));
+                    $dueChanged = true;
 
                     if (mb_strlen($comment) < 3) {
                         throw new HttpException(422, 'comment_required', 'Укажите комментарий (не менее 3 символов)');
@@ -1291,6 +1296,20 @@ final class RequestService
                         ['request_number' => (string) $request['number']]
                     );
                 }
+            }
+
+            if ($comment !== '' && !$dueChanged && $isStaff && $metaChanged) {
+                if (mb_strlen($comment) < 3) {
+                    throw new HttpException(422, 'validation_error', 'Комментарий слишком короткий');
+                }
+
+                $this->activities->add(
+                    $id,
+                    (int) $user['ID'],
+                    'other',
+                    'Комментарий к изменению',
+                    mb_substr($comment, 0, 5000)
+                );
             }
 
             $pdo->commit();

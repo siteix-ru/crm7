@@ -91,6 +91,17 @@ async function expectVisible(locator, message, timeout = 15000) {
   }
 }
 
+async function openReqTab(page, name) {
+  const trigger = page.locator('.toolbar-actions [aria-haspopup="menu"]');
+
+  await expectVisible(trigger, 'нет меню разделов заявки');
+  await trigger.click();
+  await page
+    .getByRole('menu', { name: 'Разделы и действия заявки' })
+    .getByRole('menuitemradio', { name })
+    .click();
+}
+
 function slug(name) {
   return name
     .toLowerCase()
@@ -256,8 +267,18 @@ const scenarios = [
       await expectVisible(card, 'нет заявки с позициями в списке');
       await card.click();
 
-      await expectVisible(page.getByRole('tab', { name: /^Заявка/ }), 'нет вкладки «Заявка»');
-      await expectVisible(page.getByRole('tab', { name: /^История/ }), 'нет вкладки «Активность»');
+      const reqMenu = page.locator('.toolbar-actions [aria-haspopup="menu"]');
+      await expectVisible(reqMenu, 'нет меню разделов заявки');
+      await reqMenu.click();
+      await expectVisible(
+        page.getByRole('menuitemradio', { name: /^Заявка/ }),
+        'нет раздела «Заявка» в меню'
+      );
+      await expectVisible(
+        page.getByRole('menuitemradio', { name: /^История/ }),
+        'нет раздела «Активность» в меню'
+      );
+      await page.keyboard.press('Escape');
       await expectVisible(page.locator('.main .items-card'), 'состав заявки не в основной колонке');
       await expectVisible(
         page.locator('.side .side-description-card'),
@@ -268,7 +289,7 @@ const scenarios = [
         'блок «Итого» не удалён'
       );
 
-      await page.getByRole('tab', { name: /^История/ }).click();
+      await openReqTab(page, /^История/);
       await expectVisible(
         page.getByRole('heading', { name: 'Новое событие' }),
         'нет формы добавления события'
@@ -281,36 +302,26 @@ const scenarios = [
       await subject.fill('E2E событие');
       assert(!(await saveEvent.isDisabled()), 'кнопка «Сохранить» не активировалась после темы');
 
-      const clientVisible = page.getByRole('checkbox', { name: 'Доступно клиенту' });
+      const hiddenFromClient = page.getByRole('checkbox', { name: 'Не доступно клиенту' });
 
-      if ((await clientVisible.count()) > 0) {
-        assert(!(await clientVisible.isChecked()), 'чекбокс «Доступно клиенту» включён по умолчанию');
+      if ((await hiddenFromClient.count()) > 0) {
+        assert(
+          await hiddenFromClient.isChecked(),
+          'чекбокс «Не доступно клиенту» не включён по умолчанию'
+        );
       }
       await expectVisible(
-        page.getByRole('button', { name: 'Добавить описание' }),
-        'нет кнопки добавления описания'
-      );
-      await expectVisible(
-        page.getByRole('button', { name: 'Добавить файл' }),
-        'нет кнопки добавления файла'
+        page.getByPlaceholder('Описание события (необязательно)'),
+        'поле описания не показано сразу'
       );
       assert(
-        (await page.getByPlaceholder('Описание события (необязательно)').count()) === 0,
-        'поле описания не скрыто по умолчанию'
+        (await page.getByRole('button', { name: 'Добавить описание' }).count()) === 0,
+        'кнопка «Добавить описание» осталась'
       );
       assert(
         (await page.getByText('Выбрать файл (до 10 МБ)').count()) === 0,
-        'поле файла не скрыто по умолчанию'
+        'в композере событий осталось поле файла'
       );
-
-      await page.getByRole('button', { name: 'Добавить описание' }).click();
-      await expectVisible(
-        page.getByPlaceholder('Описание события (необязательно)'),
-        'поле описания не раскрылось'
-      );
-      await page.getByRole('button', { name: 'Добавить файл' }).click();
-      await expectVisible(page.getByText('Выбрать файл (до 10 МБ)'), 'поле файла не раскрылось');
-
       const helperToggle = page.getByRole('button', { name: 'Подсказка по событиям' });
       await expectVisible(helperToggle, 'нет иконки подсказки');
       assert(
@@ -340,7 +351,7 @@ const scenarios = [
         );
       }
 
-      await page.getByRole('tab', { name: /^Файлы/ }).click();
+      await openReqTab(page, /^Файлы/);
       await expectVisible(
         page.getByRole('heading', { name: 'Файлы заявки' }),
         'нет вкладки «Файлы заявки»'
@@ -349,6 +360,14 @@ const scenarios = [
         page.getByRole('heading', { name: 'Добавить файл' }),
         'нет блока добавления файла'
       );
+      const fileHidden = page.getByRole('checkbox', { name: 'Не доступно клиенту' });
+
+      if ((await fileHidden.count()) > 0) {
+        assert(
+          await fileHidden.isChecked(),
+          'чекбокс «Не доступно клиенту» для файла не включён по умолчанию'
+        );
+      }
       assert(
         (await page.getByRole('heading', { name: 'Параметры' }).count()) === 0,
         'на вкладке файлов видны «Параметры»'
@@ -363,7 +382,7 @@ const scenarios = [
         'комментарий к файлу не раскрылся'
       );
 
-      await page.locator('.hero-tab[aria-label="Чат по заявке"]').click();
+      await openReqTab(page, 'Чат');
       await expectVisible(
         page.getByRole('heading', { name: 'Чат по заявке' }),
         'нет вкладки «Чат по заявке»'
@@ -377,19 +396,19 @@ const scenarios = [
         'на вкладке чата виден блок «Итого»'
       );
 
-      await page.getByRole('tab', { name: 'Клиент', exact: true }).click();
+      await openReqTab(page, 'Клиент');
       await expectVisible(page.locator('.client-tab'), 'нет вкладки «Клиент»');
       await expectVisible(page.locator('.client-tab .client-facts').first(), 'нет данных клиента');
-      await expectVisible(
-        page.locator('.client-tab .client-stat').first(),
-        'нет статистики заявок клиента'
+      assert(
+        (await page.locator('.client-tab .client-stat').count()) === 0,
+        'на вкладке клиента осталась статистика заявок'
       );
       assert(
         (await page.locator('.side').count()) === 0,
         'на вкладке клиента осталась боковая колонка'
       );
 
-      await page.getByRole('tab', { name: /^Заявка/ }).click();
+      await openReqTab(page, /^Заявка/);
       await expectVisible(page.locator('.it-row:not(.it-head)').first(), 'в составе нет позиций');
       assert(
         (await page.locator('.side-client-card').count()) === 0,
@@ -413,61 +432,53 @@ const scenarios = [
       assert(requestId, 'нет заявки для проверки вкладок');
       await page.goto(`${BASE}/#/requests/${requestId}`, { waitUntil: 'domcontentloaded' });
 
-      const list = page.getByRole('tablist', { name: 'Разделы заявки' });
+      const trigger = page.locator('.toolbar-actions [aria-haspopup="menu"]');
+      await expectVisible(trigger, 'нет меню разделов заявки');
+      await expectVisible(page.locator('[role="region"][aria-label^="Заявка:"]'), 'нет панели раздела');
+      await trigger.click();
 
-      await expectVisible(list, 'нет tablist в карточке заявки');
-      await expectVisible(page.locator('[role="tabpanel"]'), 'нет панели вкладок');
+      const menu = page.getByRole('menu', { name: 'Разделы и действия заявки' });
+      await expectVisible(menu, 'меню разделов не открылось');
+      await expectVisible(menu.getByRole('menuitem', { name: 'Назад к списку' }), 'в меню нет «Назад»');
 
-      const tabs = list.getByRole('tab');
+      const tabs = menu.getByRole('menuitemradio');
       const count = await tabs.count();
 
-      assert(count >= 4, `ожидалось не менее 4 вкладок, а не ${count}`);
-
-      const snapshot = () =>
-        page.evaluate(() => {
-          const elements = Array.from(document.querySelectorAll('[role="tab"]'));
-          const panel = document.querySelector('[role="tabpanel"][id^="request-card-"]');
-          const selected = elements.find((tab) => tab.getAttribute('aria-selected') === 'true');
-
-          return {
-            ids: elements.map((tab) => tab.id),
-            controls: elements.map((tab) => tab.getAttribute('aria-controls')),
-            selected: selected?.id ?? null,
-            tabIndexes: elements.map((tab) => tab.tabIndex),
-            focused: document.activeElement?.id ?? null,
-            panelId: panel?.id ?? null,
-            panelLabelledBy: panel?.getAttribute('aria-labelledby') ?? null
-          };
-        });
-
-      let state = await snapshot();
-
-      assert(new Set(state.ids).size === state.ids.length, 'ID вкладок не уникальны');
-      assert(state.controls.every((value) => value === state.panelId), 'aria-controls не указывает на панель');
-      assert(state.selected !== null, 'нет вкладки с aria-selected="true"');
-      assert(state.panelLabelledBy === state.selected, 'панель не связана с активной вкладкой');
+      assert(count >= 4, `ожидалось не менее 4 разделов в меню, а не ${count}`);
       assert(
-        state.tabIndexes.filter((value) => value === 0).length === 1,
-        'должна быть только одна вкладка в tab-порядке'
+        (await menu.locator('[aria-checked="true"]').count()) === 1,
+        'должен быть выбран ровно один раздел'
       );
 
       await tabs.first().focus();
-      const firstSelected = state.selected;
+      await page.keyboard.press('ArrowDown');
+      assert(
+        await tabs.nth(1).evaluate((el) => el === document.activeElement),
+        'ArrowDown не перевёл фокус на следующий раздел'
+      );
 
-      await page.keyboard.press('ArrowRight');
-      state = await snapshot();
-      assert(state.selected !== firstSelected, 'ArrowRight не переключил вкладку');
-      assert(state.focused === state.selected, 'фокус не последовал за активной вкладкой');
+      const allItems = menu.locator(
+        '[role="menuitem"]:not([disabled]), [role="menuitemradio"]:not([disabled]), [role="menuitemcheckbox"]:not([disabled])'
+      );
 
       await page.keyboard.press('End');
-      state = await snapshot();
-      assert(state.selected === state.ids[state.ids.length - 1], 'End не выбрал последнюю вкладку');
-      assert(state.panelLabelledBy === state.selected, 'панель не обновила aria-labelledby');
+      assert(
+        await allItems.last().evaluate((el) => el === document.activeElement),
+        'End не перевёл фокус на последний пункт меню'
+      );
 
       await page.keyboard.press('Home');
-      state = await snapshot();
-      assert(state.selected === state.ids[0], 'Home не выбрал первую вкладку');
-      assert(state.focused === state.selected, 'фокус остался не на первой вкладке');
+      assert(
+        await allItems.first().evaluate((el) => el === document.activeElement),
+        'Home не перевёл фокус на первый пункт меню'
+      );
+
+      await tabs.first().focus();
+      await page.keyboard.press('Enter');
+      assert(
+        (await page.locator('[role="region"][aria-label="Заявка: Заявка"]').count()) === 1,
+        'Enter не выбрал первый раздел'
+      );
     }
   },
   {
@@ -2046,21 +2057,21 @@ const scenarios = [
       await page.goto(`${BASE}/#/requests/${closed.id}`, { waitUntil: 'domcontentloaded' });
       await expectVisible(page.getByText('Закрыта').first(), 'нет статуса «Закрыта» в карточке');
 
-      await page.getByLabel(/История/).click();
+      await openReqTab(page, /^История/);
       await page.waitForTimeout(800);
       assert(
         (await page.locator('.event-composer-card form').count()) === 0,
         'форма события доступна в закрытой заявке'
       );
 
-      await page.getByLabel(/Файлы/).click();
+      await openReqTab(page, /^Файлы/);
       await page.waitForTimeout(800);
       assert(
         (await page.locator('.files-upload-form').count()) === 0,
         'загрузка файлов доступна в закрытой заявке'
       );
 
-      await page.getByLabel(/Чат по заявке/).click();
+      await openReqTab(page, 'Чат');
       await page.waitForTimeout(800);
       assert(
         (await page.locator('.chat-form').count()) === 0,

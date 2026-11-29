@@ -35,7 +35,6 @@
   } from '../lib/api/attachments';
   import { router } from '../lib/router.svelte';
   import { withReturnTo } from '../lib/navigation-context';
-  import { tablist } from '../lib/a11y/tablist';
   import { auth } from '../lib/stores/auth.svelte';
   import { appSettings } from '../lib/stores/app-settings.svelte';
   import StatusBadge from '../lib/components/StatusBadge.svelte';
@@ -45,6 +44,7 @@
   import Spinner from '../lib/components/ui/Spinner.svelte';
   import Input from '../lib/components/ui/Input.svelte';
   import Select from '../lib/components/ui/Select.svelte';
+  import SortDialog from '../lib/components/ui/SortDialog.svelte';
   import EmptyState from '../lib/components/ui/EmptyState.svelte';
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
@@ -79,16 +79,14 @@
   let lotError = $state('');
   let lotsBusy = $state(false);
   let lotCodes = $state(new Map<number, string>());
-  let lotIssueOpen = $state(false);
+  type LotMode = 'issue' | 'return';
+  let lotModal = $state<{ mode: LotMode } | null>(null);
   let lotIssueLevelId = $state(0);
   let lotIssueQuantity = $state('');
   let lotIssueKey = $state('');
-  let lotIssueNotice = $state('');
-  let lotReturnOpen = $state(false);
   let lotReturnIssue = $state<RequestLotState['issues'][number] | null>(null);
   let lotReturnQuantity = $state('');
   let lotReturnKey = $state('');
-  let lotReturnNotice = $state('');
 
   type LotIssue = RequestLotState['issues'][number];
 
@@ -117,77 +115,24 @@
     router.navigate(`${router.current.path}?${params.toString()}`, true);
   }
 
+  $effect(() => {
+    const fromUrl = router.current.query.get('tab');
+
+    if (isCardTab(fromUrl) && fromUrl !== cardTab) {
+      cardTab = fromUrl;
+    }
+  });
+
   const cardReturnFrom = $derived(
     `${router.current.path}${router.current.query.toString() ? `?${router.current.query.toString()}` : ''}`
   );
-
-  const cardMenuItems = $derived.by(() => {
-    type Item = {
-      id: string;
-      label: string;
-      icon: string;
-      dialog?: boolean;
-      disabled?: boolean;
-      onclick: () => void;
-    };
-    const items: Item[] = [];
-
-    if (!detail) {
-      return items;
-    }
-
-    if (appSettings.salesEnabled && auth.can('requests.create')) {
-      items.push({ id: 'copy', label: 'Копировать заявку', icon: 'copy', dialog: true, onclick: openCopy });
-    }
-
-    if (canEditLots && lotsRequestOpen) {
-      items.push({
-        id: 'lots',
-        label: 'Списать партии',
-        icon: 'tags',
-        dialog: true,
-        disabled: busy || lotsBusy,
-        onclick: openLotIssue
-      });
-    }
-
-    if (detail.can.claim) {
-      items.push({
-        id: 'claim',
-        label: 'Взять в работу',
-        icon: 'check-circle',
-        disabled: busy,
-        onclick: claim
-      });
-    }
-
-    if (detail.can.transition_to.length > 0) {
-      items.push({
-        id: 'status',
-        label: 'Изменить статус',
-        icon: 'history',
-        dialog: true,
-        onclick: openStatus
-      });
-    }
-
-    return items;
-  });
-
-  // ID уникальны для каждого экземпляра карточки на странице.
-  const uid =
-    typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? `request-card-${crypto.randomUUID()}`
-      : `request-card-${Math.random().toString(36).slice(2)}`;
-  const panelId = `${uid}-panel`;
-  const tabId = (tab: CardTab): string => `${uid}-tab-${tab}`;
 
   let helperOpen = $state(false);
   let helperToggleEl = $state<HTMLButtonElement | null>(null);
   let helperEl = $state<HTMLDivElement | null>(null);
   let statusOpen = $state(false);
   let transferOpen = $state(false);
-  let shareWithClient = $state(false);
+  let hideEventFromClient = $state(true);
   let actionNotice = $state('');
   let activityTypes = $state<ActivityType[]>([]);
 
@@ -247,23 +192,25 @@
   const historyCount = $derived(historyFeed.length);
   let chatUnread = $state(0);
 
-  let priorityOpen = $state(false);
-  let dueOpen = $state(false);
+  let textEditOpen = $state(false);
+  let priorityEditOpen = $state(false);
+  let dueEditOpen = $state(false);
   let metaPriority = $state(2);
   let metaDue = $state('');
-  let metaDueComment = $state('');
   let metaBusy = $state(false);
 
-  let subjectOpen = $state(false);
-  let bodyOpen = $state(false);
   let subjectDraft = $state('');
   let bodyDraft = $state('');
+  let textEditComment = $state('');
+  let priorityEditComment = $state('');
+  let dueEditComment = $state('');
 
   let itemModalOpen = $state(false);
   let itemModalId = $state(0);
   let itemModalName = $state('');
   let itemModalUnit = $state('');
   let itemModalQty = $state(1);
+  let itemModalError = $state('');
   let expandedItems = $state<Set<number>>(new Set());
   let descriptionExpanded = $state(false);
 
@@ -271,9 +218,13 @@
   let deleteItemId = $state(0);
   let deleteItemName = $state('');
   let deleteComment = $state('');
-  let deleteFromQty = $state(false);
   let fileDeleteOpen = $state(false);
   let fileToDelete = $state<RequestAttachment | null>(null);
+
+  async function focusAfterRemoval(selector: string): Promise<void> {
+    await tick();
+    document.querySelector<HTMLElement>(selector)?.focus();
+  }
 
   function qtyText(item: RequestItemRow): string {
     const value = item.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 3 });
@@ -298,11 +249,12 @@
     itemModalName = item.name;
     itemModalUnit = item.unit;
     itemModalQty = item.quantity;
+    itemModalError = '';
     itemModalOpen = true;
   }
 
   function changeItemQty(delta: number): void {
-    itemModalQty = Math.max(0, Number(itemModalQty ?? 0) + delta);
+    itemModalQty = Math.max(0.001, Number(itemModalQty ?? 0) + delta);
   }
 
   function itemPayload(overrides: Map<number, number>, skipId = 0): CreateRequestItem[] {
@@ -416,24 +368,17 @@
     }
 
     const rawQuantity = String(itemModalQty ?? '').trim();
+    itemModalError = '';
 
     if (rawQuantity === '') {
+      itemModalError = 'Укажите количество';
       return;
     }
 
     const quantity = Number(rawQuantity.replace(',', '.'));
 
-    if (!Number.isFinite(quantity)) {
-      return;
-    }
-
-    if (quantity <= 0) {
-      deleteItemId = itemModalId;
-      deleteItemName = itemModalName;
-      deleteComment = '';
-      deleteFromQty = true;
-      itemModalOpen = false;
-      deleteOpen = true;
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      itemModalError = 'Количество должно быть больше нуля';
       return;
     }
 
@@ -448,7 +393,6 @@
     deleteItemId = item.id;
     deleteItemName = item.name;
     deleteComment = '';
-    deleteFromQty = false;
     deleteOpen = true;
   }
 
@@ -461,27 +405,26 @@
 
     if (ok) {
       deleteOpen = false;
+      void focusAfterRemoval('.items-card button');
     }
   }
 
-  async function cancelDelete(): Promise<void> {
+  function cancelDelete(): void {
     deleteOpen = false;
-    deleteFromQty = false;
   }
   const priorityOptions: { value: number; label: string }[] = [
     { value: 1, label: 'Низкий' },
     { value: 2, label: 'Обычный' },
     { value: 3, label: 'Высокий' }
   ];
-  let itemsSort = $state<ItemsSortKey>('natural');
+  let itemsSort = $state('natural');
   let itemsSortOpen = $state(false);
-  let itemsSortDraft = $state<ItemsSortKey>('natural');
   let copyOpen = $state(false);
 
-  const itemsSortFields: { label: string; asc: ItemsSortKey; desc: ItemsSortKey }[] = [
-    { label: 'Название', asc: 'name_asc', desc: 'name_desc' },
-    { label: 'Склад', asc: 'warehouse_asc', desc: 'warehouse_desc' },
-    { label: 'Количество', asc: 'qty_asc', desc: 'qty_desc' }
+  const sortDialogFields = [
+    { field: 'name', label: 'Название' },
+    { field: 'warehouse', label: 'Склад' },
+    { field: 'qty', label: 'Количество' }
   ];
 
   let itemRows = $state<CreateRequestItem[]>([]);
@@ -554,6 +497,171 @@
   let transferComment = $state('');
 
   let attachments = $state<RequestAttachment[]>([]);
+  const TAB_LABELS: Record<CardTab, string> = {
+    request: 'Заявка',
+    client: 'Клиент',
+    comments: 'История',
+    chat: 'Чат',
+    files: 'Файлы'
+  };
+  const TAB_ICONS: Record<CardTab, string> = {
+    request: 'overview',
+    client: 'clients',
+    comments: 'history',
+    chat: 'chat',
+    files: 'files'
+  };
+  const currentTabLabel = $derived(TAB_LABELS[cardTab]);
+  const currentTabCount = $derived(
+    cardTab === 'request'
+      ? (detail?.items.length ?? 0)
+      : cardTab === 'comments'
+        ? historyCount
+        : cardTab === 'chat'
+          ? chatUnread
+          : cardTab === 'files'
+            ? attachments.length
+            : 0
+  );
+
+  const cardMenuItems = $derived.by(() => {
+    type Item = {
+      id: string;
+      label: string;
+      icon?: string;
+      radio?: boolean;
+      checked?: boolean;
+      count?: number;
+      separator?: boolean;
+      dialog?: boolean;
+      disabled?: boolean;
+      onclick: () => void;
+    };
+    const noop = (): void => {};
+    const items: Item[] = [
+      {
+        id: 'back',
+        label: 'Назад к списку',
+        icon: 'arrow-left',
+        onclick: () => router.navigate(withReturnTo('/requests', cardReturnFrom))
+      },
+      { id: 'sep-nav', label: '', separator: true, onclick: noop }
+    ];
+
+    if (detail) {
+      const tabs: CardTab[] = ['request'];
+
+      if (isStaff) {
+        tabs.push('client');
+      }
+
+      if (detail.can.comment || detail.can.activity) {
+        tabs.push('comments');
+      }
+
+      tabs.push('chat', 'files');
+
+      for (const tab of tabs) {
+        const count =
+          tab === 'request'
+            ? detail.items.length
+            : tab === 'comments'
+              ? historyCount
+              : tab === 'chat'
+                ? chatUnread
+                : tab === 'files'
+                  ? attachments.length
+                  : 0;
+
+        items.push({
+          id: `tab-${tab}`,
+          label: TAB_LABELS[tab],
+          icon: TAB_ICONS[tab],
+          radio: true,
+          checked: cardTab === tab,
+          count: count > 0 ? count : undefined,
+          onclick: () => void openCardTab(tab)
+        });
+      }
+
+      items.push({ id: 'sep-actions', label: '', separator: true, onclick: noop });
+
+      if (detail.can.edit_text) {
+        items.push({
+          id: 'text',
+          label: 'Название и описание',
+          icon: 'edit',
+          dialog: true,
+          onclick: openTextEdit
+        });
+      }
+
+      if (detail.can.meta) {
+        items.push({
+          id: 'priority',
+          label: 'Приоритет',
+          icon: 'sort',
+          dialog: true,
+          onclick: openPriorityEdit
+        });
+        items.push({
+          id: 'due',
+          label: 'Срок',
+          icon: 'calendar',
+          dialog: true,
+          onclick: openDueEdit
+        });
+      }
+
+      if (detail.can.assign) {
+        items.push({
+          id: 'manager',
+          label: 'Изменить менеджера',
+          icon: 'user',
+          dialog: true,
+          onclick: openTransfer
+        });
+      }
+
+      if (appSettings.salesEnabled && auth.can('requests.create')) {
+        items.push({ id: 'copy', label: 'Копировать заявку', icon: 'copy', dialog: true, onclick: openCopy });
+      }
+
+      if (canEditLots && lotsRequestOpen && showLotsCard) {
+        items.push({
+          id: 'lots',
+          label: 'Оформить списание партий',
+          icon: 'tags',
+          dialog: true,
+          disabled: busy || lotsBusy || (lotState?.levels.length ?? 0) === 0,
+          onclick: openLotIssue
+        });
+      }
+
+      if (detail.can.claim) {
+        items.push({
+          id: 'claim',
+          label: 'Взять в работу',
+          icon: 'check-circle',
+          disabled: busy,
+          onclick: claim
+        });
+      }
+
+      if (detail.can.transition_to.length > 0) {
+        items.push({
+          id: 'status',
+          label: 'Изменить статус',
+          icon: 'history',
+          dialog: true,
+          onclick: openStatus
+        });
+      }
+    }
+
+    return items;
+  });
+
   let clientCard = $state<ClientCard | null>(null);
   let clientLoading = $state(false);
   let clientError = $state('');
@@ -565,10 +673,6 @@
 
   let eventSubject = $state('');
   let eventComment = $state('');
-  let commentOpen = $state(false);
-  let fileOpen = $state(false);
-  let selectedFile = $state<File | null>(null);
-  let uploadedAttachment = $state<RequestAttachment | null>(null);
 
   const eventPresets = $derived(activityTypes.filter((type) => type.code !== 'custom'));
 
@@ -595,6 +699,7 @@
   });
 
   let chatLoading = $state(false);
+  let chatSeq = 0;
   let chatBusy = $state(false);
   let chatBody = $state('');
   let chatMessages = $state<ChatMessage[]>([]);
@@ -828,10 +933,9 @@
 
   function anyModalOpen(): boolean {
     return statusOpen
-      || subjectOpen
-      || bodyOpen
-      || priorityOpen
-      || dueOpen
+      || textEditOpen
+      || priorityEditOpen
+      || dueEditOpen
       || transferOpen
       || itemModalOpen
       || deleteOpen
@@ -839,8 +943,7 @@
       || itemsSortOpen
       || copyOpen
       || pickerOpen
-      || lotIssueOpen
-      || lotReturnOpen;
+      || lotModal !== null;
   }
 
   function autoRefreshAllowed(): boolean {
@@ -888,10 +991,9 @@
 
   function closeActionModals(): void {
     statusOpen = false;
-    subjectOpen = false;
-    bodyOpen = false;
-    priorityOpen = false;
-    dueOpen = false;
+    textEditOpen = false;
+    priorityEditOpen = false;
+    dueEditOpen = false;
     transferOpen = false;
     itemModalOpen = false;
     deleteOpen = false;
@@ -900,17 +1002,15 @@
     itemsSortOpen = false;
     copyOpen = false;
     pickerOpen = false;
-    lotIssueOpen = false;
-    lotReturnOpen = false;
+    lotModal = null;
   }
 
   function handleActionError(cause: unknown, fallback: string): void {
     if (cause instanceof ApiError) {
       if (cause.status === 409) {
         actionError = cause.code === 'version_conflict'
-          ? 'Заявка изменена другим пользователем. Данные обновлены — проверьте изменения и повторите действие.'
+          ? 'Заявка изменена другим пользователем. Проверьте новые данные и повторите действие — введённое сохранено.'
           : cause.message;
-        closeActionModals();
         void load({ silent: true, force: true });
         return;
       }
@@ -933,18 +1033,16 @@
     lotIssueLevelId = lotState?.levels[0]?.stock_level_id ?? 0;
     lotIssueQuantity = '';
     lotIssueKey = newIdempotencyKey();
-    lotIssueNotice = '';
     actionError = '';
-    lotIssueOpen = true;
+    lotModal = { mode: 'issue' };
   }
 
   function openLotReturn(issue: LotIssue): void {
     lotReturnIssue = issue;
     lotReturnQuantity = '';
     lotReturnKey = newIdempotencyKey();
-    lotReturnNotice = '';
     actionError = '';
-    lotReturnOpen = true;
+    lotModal = { mode: 'return' };
   }
 
   function normalizedLotQuantity(raw: string): string {
@@ -962,7 +1060,6 @@
 
     lotsBusy = true;
     actionError = '';
-    lotIssueNotice = '';
 
     try {
       const result = await issueStockLots(
@@ -974,9 +1071,8 @@
         ? 'Операция уже была применена'
         : 'Списание выполнено';
 
-      lotIssueNotice = notice;
-      await load();
-      lotIssueOpen = false;
+      await load({ silent: true, force: true });
+      lotModal = null;
       actionNotice = notice;
     } catch (cause) {
       handleActionError(cause, 'Не удалось списать партии');
@@ -996,7 +1092,6 @@
 
     lotsBusy = true;
     actionError = '';
-    lotReturnNotice = '';
 
     try {
       const result = await reverseStockIssue(
@@ -1008,9 +1103,8 @@
         ? 'Операция уже была применена'
         : 'Возврат выполнен';
 
-      lotReturnNotice = notice;
-      await load();
-      lotReturnOpen = false;
+      await load({ silent: true, force: true });
+      lotModal = null;
       actionNotice = notice;
     } catch (cause) {
       handleActionError(cause, 'Не удалось вернуть партии');
@@ -1095,9 +1189,8 @@
       fileDeleteOpen = false;
       fileToDelete = null;
       actionNotice = 'Файл удалён';
+      void focusAfterRemoval('.files-upload-card button');
     } catch (cause) {
-      fileDeleteOpen = false;
-      fileToDelete = null;
       actionError = cause instanceof ApiError ? cause.message : 'Не удалось удалить файл';
     } finally {
       busy = false;
@@ -1167,26 +1260,27 @@
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
 
-  function openSubject(): void {
+  function openTextEdit(): void {
     if (!detail) {
       return;
     }
 
     subjectDraft = detail.request.subject;
-    subjectOpen = true;
-  }
-
-  function openBody(): void {
-    if (!detail) {
-      return;
-    }
-
     bodyDraft = detail.request.body;
-    bodyOpen = true;
+    textEditComment = '';
+    actionError = '';
+    textEditOpen = true;
   }
 
-  async function saveSubject(): Promise<void> {
+  async function saveTextEdit(): Promise<void> {
     if (!detail || metaBusy) {
+      return;
+    }
+
+    const subject = subjectDraft.trim();
+
+    if (subject === '') {
+      actionError = 'Название заявки не может быть пустым';
       return;
     }
 
@@ -1194,74 +1288,32 @@
     actionError = '';
 
     try {
-      detail = await updateRequestMeta(id, { subject: subjectDraft.trim() }, detail.request.version);
-      subjectOpen = false;
-      actionNotice = 'Название обновлено';
+      detail = await updateRequestMeta(
+        id,
+        { subject, body: bodyDraft.trim(), comment: textEditComment.trim() },
+        detail.request.version
+      );
+      textEditOpen = false;
+      actionNotice = 'Название и описание обновлены';
     } catch (cause) {
-      handleActionError(cause, 'Не удалось изменить название');
+      handleActionError(cause, 'Не удалось обновить название и описание');
     } finally {
       metaBusy = false;
     }
   }
 
-  async function saveBody(): Promise<void> {
-    if (!detail || metaBusy) {
-      return;
-    }
-
-    metaBusy = true;
-    actionError = '';
-
-    try {
-      detail = await updateRequestMeta(id, { body: bodyDraft.trim() }, detail.request.version);
-      bodyOpen = false;
-      actionNotice = 'Описание обновлено';
-    } catch (cause) {
-      handleActionError(cause, 'Не удалось изменить описание');
-    } finally {
-      metaBusy = false;
-    }
-  }
-
-  function openPriority(): void {
+  function openPriorityEdit(): void {
     if (!detail) {
       return;
     }
 
     metaPriority = detail.request.priority;
-    priorityOpen = true;
-  }
-
-  function openDue(): void {
-    if (!detail) {
-      return;
-    }
-
-    metaDue = toLocalInput(detail.request.due_at);
-    metaDueComment = '';
-    dueOpen = true;
-  }
-
-  async function savePriority(): Promise<void> {
-    if (!detail || metaBusy) {
-      return;
-    }
-
-    metaBusy = true;
+    priorityEditComment = '';
     actionError = '';
-
-    try {
-      detail = await updateRequestMeta(id, { priority: metaPriority }, detail.request.version);
-      priorityOpen = false;
-      actionNotice = 'Приоритет обновлён';
-    } catch (cause) {
-      handleActionError(cause, 'Не удалось изменить приоритет');
-    } finally {
-      metaBusy = false;
-    }
+    priorityEditOpen = true;
   }
 
-  async function saveDue(): Promise<void> {
+  async function savePriorityEdit(): Promise<void> {
     if (!detail || metaBusy) {
       return;
     }
@@ -1272,10 +1324,59 @@
     try {
       detail = await updateRequestMeta(
         id,
-        { due_at: metaDue, comment: metaDueComment.trim() },
+        { priority: metaPriority, comment: priorityEditComment.trim() },
         detail.request.version
       );
-      dueOpen = false;
+      priorityEditOpen = false;
+      actionNotice = 'Приоритет обновлён';
+    } catch (cause) {
+      handleActionError(cause, 'Не удалось изменить приоритет');
+    } finally {
+      metaBusy = false;
+    }
+  }
+
+  function openDueEdit(): void {
+    if (!detail) {
+      return;
+    }
+
+    metaDue = toLocalInput(detail.request.due_at);
+    dueEditComment = '';
+    actionError = '';
+    dueEditOpen = true;
+  }
+
+  async function saveDueEdit(): Promise<void> {
+    if (!detail || metaBusy) {
+      return;
+    }
+
+    if (metaDue === '') {
+      actionError = 'Срок заявки нельзя очистить — укажите новую дату';
+      return;
+    }
+
+    if (metaDue === toLocalInput(detail.request.due_at)) {
+      dueEditOpen = false;
+      return;
+    }
+
+    if (dueEditComment.trim().length < 3) {
+      actionError = 'При изменении срока укажите комментарий (не менее 3 символов)';
+      return;
+    }
+
+    metaBusy = true;
+    actionError = '';
+
+    try {
+      detail = await updateRequestMeta(
+        id,
+        { due_at: metaDue, comment: dueEditComment.trim() },
+        detail.request.version
+      );
+      dueEditOpen = false;
       actionNotice = 'Срок обновлён';
     } catch (cause) {
       handleActionError(cause, 'Не удалось изменить срок');
@@ -1359,24 +1460,15 @@
 
   function confirmCopy(): void {
     copyOpen = false;
-    router.navigate(`/requests/new?copy=${id}`);
+    router.navigate(withReturnTo(`/requests/new?copy=${id}`, cardReturnFrom));
   }
 
   function openItemsSort(): void {
-    itemsSortDraft = itemsSort;
     itemsSortOpen = true;
   }
 
-  function toggleItemsSort(key: ItemsSortKey): void {
-    itemsSortDraft = itemsSortDraft === key ? 'natural' : key;
-  }
-
-  function resetItemsSort(): void {
-    itemsSortDraft = 'natural';
-  }
-
-  function applyItemsSort(): void {
-    itemsSort = itemsSortDraft;
+  function applyItemsSort(terms: string[]): void {
+    itemsSort = terms.join(',') || 'natural';
     itemsSortOpen = false;
   }
 
@@ -1416,6 +1508,7 @@
       return false;
     }
 
+    const seq = ++chatSeq;
     const followBottom =
       !chatListEl ||
       chatListEl.scrollHeight - chatListEl.clientHeight - chatListEl.scrollTop <= 24;
@@ -1426,6 +1519,11 @@
 
     try {
       const data = await listMessages(detail.chat.thread_id, 0, id);
+
+      if (seq !== chatSeq) {
+        return false;
+      }
+
       chatMessages = data.items;
 
       if (silent && followBottom) {
@@ -1434,6 +1532,10 @@
 
       return true;
     } catch (cause) {
+      if (seq !== chatSeq) {
+        return false;
+      }
+
       if (!silent) {
         actionError = cause instanceof ApiError ? cause.message : 'Не удалось загрузить сообщения';
       }
@@ -1503,6 +1605,7 @@
     try {
       await sendMessage(detail.chat.thread_id, chatBody.trim(), [], id);
       chatBody = '';
+      actionNotice = 'Сообщение отправлено';
       await loadChat();
       await scrollChatToBottom(true);
     } catch (cause) {
@@ -1520,66 +1623,10 @@
     }
   }
 
-  function openComment(): void {
-    commentOpen = true;
-  }
-
-  function closeComment(): void {
-    commentOpen = false;
-    eventComment = '';
-  }
-
-  async function openEventWithFile(): Promise<void> {
-    await openCardTab('comments');
-    openFile();
-  }
-
-  function openFile(): void {
-    fileOpen = true;
-  }
-
-  function onEventFileSelected(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    selectedFile = input.files?.[0] ?? null;
-    input.value = '';
-  }
-
-  function clearSelectedEventFile(): void {
-    selectedFile = null;
-    fileOpen = false;
-  }
-
-  async function removeEventFile(): Promise<void> {
-    const current = uploadedAttachment;
-
-    if (current) {
-      busy = true;
-      actionError = '';
-
-      try {
-        await deleteAttachment(current.id);
-        attachments = attachments.filter((item) => item.id !== current.id);
-      } catch (cause) {
-        handleActionError(cause, 'Не удалось убрать файл');
-        return;
-      } finally {
-        busy = false;
-      }
-    }
-
-    selectedFile = null;
-    uploadedAttachment = null;
-    fileOpen = false;
-  }
-
   function resetEventForm(): void {
     eventSubject = '';
     eventComment = '';
-    commentOpen = false;
-    fileOpen = false;
-    selectedFile = null;
-    uploadedAttachment = null;
-    shareWithClient = false;
+    hideEventFromClient = true;
   }
 
   async function saveEvent(event: SubmitEvent): Promise<void> {
@@ -1590,32 +1637,14 @@
     busy = true;
     actionError = '';
 
-    const isInternal = detail.can.comment_internal ? !shareWithClient : false;
+    const isInternal = detail.can.comment_internal ? hideEventFromClient : false;
 
     try {
-      let attachmentId = uploadedAttachment?.id ?? null;
-
-      if (!attachmentId && selectedFile) {
-        const before = new Set(attachments.map((item) => item.id));
-        const list = await uploadAttachment(id, selectedFile, isInternal, '', false);
-        attachments = list.items;
-        const uploaded = list.items.find((item) => !before.has(item.id));
-
-        if (!uploaded) {
-          throw new Error('Не удалось определить загруженный файл');
-        }
-
-        uploadedAttachment = uploaded;
-        selectedFile = null;
-        attachmentId = uploaded.id;
-      }
-
       detail = await addActivity(id, {
         type: eventTypeCode,
         subject: eventSubject.trim(),
         body: eventComment.trim(),
-        isInternal,
-        attachmentId: attachmentId ?? undefined
+        isInternal
       });
 
       actionNotice = 'Событие добавлено';
@@ -1630,191 +1659,50 @@
 </script>
 
 <section class="page page-wide">
-  <PageToolbar
-    actionsLabel="Действия с заявкой"
-    tabsLabel="Разделы заявки"
-    description={detail
-      ? `${detail.request.client.name}${detail.request.manager ? ` · ${detail.request.manager.name}` : ''}`
-      : ''}
-  >
-    {#snippet leading()}
-      <button
-        type="button"
-        class="back"
-        title="К списку заявок"
-        aria-label="К списку заявок"
-        onclick={() => router.navigate(withReturnTo('/requests', cardReturnFrom))}
-      >
-        <Icon name="arrow-left" size={16} />
-      </button>
-    {/snippet}
+  {#snippet modalError()}
+    {#if actionError}
+      <div class="alert modal-error" role="alert">{actionError}</div>
+    {/if}
+  {/snippet}
 
+  <PageToolbar actionsLabel="Действия с заявкой">
     {#snippet title()}
       {#if detail}
-        <span class="req-number">{detail.request.number}</span>
-        {#if detail.can.edit_text}
-          <button
-            type="button"
-            class="text-edit title-edit"
-            aria-label={`Редактировать название: ${detail.request.subject}`}
-            onclick={openSubject}
-          >
-            {detail.request.subject}
-          </button>
-        {:else}
-          {detail.request.subject}
-        {/if}
+        <span class="req-id">{detail.request.number}</span>
+        <span class="req-date"> · {formatDate(detail.request.created_at)}</span>
       {:else}
         Заявка
       {/if}
     {/snippet}
 
-    {#snippet meta()}
-      {#if detail}
-        <div class="hero-badges">
-          {#if detail.can.transition_to.length > 0}
-            <button
-              type="button"
-              class="status-chip"
-              aria-label={`Статус: ${detail.request.status.title}. Изменить`}
-              onclick={openStatus}
-            >
-              <StatusBadge
-                title={detail.request.status.title}
-                color={detail.request.status.color}
-              />
-            </button>
-          {:else}
-            <span class="status-chip" aria-label={`Статус: ${detail.request.status.title}`}>
-              <StatusBadge
-                title={detail.request.status.title}
-                color={detail.request.status.color}
-              />
-            </span>
-          {/if}
-          {#if detail.request.is_overdue}
-            <span class="overdue-badge">Просрочена</span>
-          {/if}
-        </div>
-      {/if}
-    {/snippet}
-
-    {#snippet tabs()}
-      {#if detail}
-        <div class="hero-tabs" role="tablist" aria-label="Разделы заявки" use:tablist>
-          <button
-            type="button"
-            class="hero-tab"
-            class:active={cardTab === 'request'}
-            role="tab"
-            id={tabId('request')}
-            aria-controls={panelId}
-            aria-selected={cardTab === 'request'}
-            tabindex={cardTab === 'request' ? 0 : -1}
-            title={`Заявка${detail.items.length > 0 ? `: ${detail.items.length} поз.` : ''}`}
-            aria-label={`Заявка${detail.items.length > 0 ? `, позиций: ${detail.items.length}` : ''}`}
-            onclick={() => void openCardTab('request')}
-          >
-            <Icon name="overview" size={16} />
-            <span class="tab-label">Заявка</span>
-            {#if detail.items.length > 0}
-              <span class="tab-count">{detail.items.length > 99 ? '99+' : detail.items.length}</span>
-            {/if}
-          </button>
-
-          {#if isStaff}
-            <button
-              type="button"
-              class="hero-tab"
-              class:active={cardTab === 'client'}
-              role="tab"
-              id={tabId('client')}
-              aria-controls={panelId}
-              aria-selected={cardTab === 'client'}
-              tabindex={cardTab === 'client' ? 0 : -1}
-              title="Клиент"
-              aria-label="Клиент"
-              onclick={() => void openCardTab('client')}
-            >
-              <Icon name="clients" size={16} />
-              <span class="tab-label">Клиент</span>
-            </button>
-          {/if}
-
-          {#if detail.can.comment || detail.can.activity}
-            <button
-              type="button"
-              class="hero-tab"
-              class:active={cardTab === 'comments'}
-              role="tab"
-              id={tabId('comments')}
-              aria-controls={panelId}
-              aria-selected={cardTab === 'comments'}
-              tabindex={cardTab === 'comments' ? 0 : -1}
-              title={`История${historyCount > 0 ? `: ${historyCount}` : ''}`}
-              aria-label={`История${historyCount > 0 ? `, ${historyCount}` : ''}`}
-              onclick={() => void openCardTab('comments')}
-            >
-              <Icon name="history" size={16} />
-              <span class="tab-label">История</span>
-              {#if historyCount > 0}
-                <span class="tab-count">{historyCount > 99 ? '99+' : historyCount}</span>
-              {/if}
-            </button>
-          {/if}
-
-          <button
-            type="button"
-            class="hero-tab"
-            class:active={cardTab === 'chat'}
-            class:unread={chatUnread > 0}
-            role="tab"
-            id={tabId('chat')}
-            aria-controls={panelId}
-            aria-selected={cardTab === 'chat'}
-            tabindex={cardTab === 'chat' ? 0 : -1}
-            title="Чат по заявке"
-            aria-label="Чат по заявке"
-            aria-describedby={chatUnread > 0 ? `chat-unread-${uid}` : undefined}
-            onclick={() => void openCardTab('chat')}
-          >
-            <span class="sr-only" id={`chat-unread-${uid}`}>Непрочитанных: {chatUnread}</span>
-            <Icon name="chat" size={16} />
-            <span class="tab-label">Чат</span>
-            {#if chatUnread > 0}
-              <span class="tab-count">{chatUnread}</span>
-            {/if}
-          </button>
-
-          <button
-            type="button"
-            class="hero-tab"
-            class:active={cardTab === 'files'}
-            role="tab"
-            id={tabId('files')}
-            aria-controls={panelId}
-            aria-selected={cardTab === 'files'}
-            tabindex={cardTab === 'files' ? 0 : -1}
-            title={`Файлы${attachments.length > 0 ? `: ${attachments.length}` : ''}`}
-            aria-label={`Файлы${attachments.length > 0 ? `, ${attachments.length}` : ''}`}
-            onclick={() => void openCardTab('files')}
-          >
-            <Icon name="files" size={16} />
-            <span class="tab-label">Файлы</span>
-            {#if attachments.length > 0}
-              <span class="tab-count">{attachments.length > 99 ? '99+' : attachments.length}</span>
-            {/if}
-          </button>
-        </div>
-      {/if}
-    {/snippet}
-
     {#snippet actions()}
-      {#if cardMenuItems.length > 0}
-        <ToolbarMenu label="Действия с заявкой" items={cardMenuItems} />
-      {/if}
+      <ToolbarMenu
+        label="Разделы и действия заявки"
+        items={cardMenuItems}
+        triggerLabel={detail ? currentTabLabel : 'Заявка'}
+        triggerIcon={detail ? TAB_ICONS[cardTab] : 'overview'}
+        triggerCount={currentTabCount > 0 ? currentTabCount : undefined}
+        menuAlign="end"
+      />
     {/snippet}
   </PageToolbar>
+
+  {#if detail}
+    <div class="request-identity">
+      <h2 class="request-subject">{detail.request.subject}</h2>
+
+      <p class="request-client">{detail.request.client.name}</p>
+
+      <div class="hero-badges request-statuses">
+          <span class="status-chip" aria-label={`Статус: ${detail.request.status.title}`}>
+            <StatusBadge title={detail.request.status.title} color={detail.request.status.color} />
+          </span>
+        {#if detail.request.is_overdue}
+          <span class="overdue-badge">Просрочена</span>
+        {/if}
+      </div>
+    </div>
+  {/if}
 
   {#if actionError}
     <div class="alert" role="alert">
@@ -1831,8 +1719,17 @@
     </div>
   {/if}
 
+  <div class="sr-only" role="status" aria-live="polite">{actionNotice}</div>
+
+  {#if detail?.can.closed}
+    <div class="closed-banner" role="status">
+      <Icon name="info" size={16} />
+      <span>Заявка закрыта — изменение данных и добавление событий недоступны.</span>
+    </div>
+  {/if}
+
   {#if actionNotice}
-    <div class="notice" role="status" aria-live="polite">
+    <div class="notice">
       <span class="notice-icon"><Icon name="check-circle" size={16} /></span>
       <span>{actionNotice}</span>
       <button
@@ -1935,11 +1832,7 @@
     {/snippet}
 
     {#snippet eventComposer()}
-      {#if detail?.can.closed}
-        <div class="card event-composer-card">
-          <p class="muted closed-section-hint">Заявка закрыта — новые события и комментарии недоступны.</p>
-        </div>
-      {:else}
+      {#if !detail?.can.closed}
       <div class="card event-composer-card">
         <div class="card-head event-card-head">
           <h2>Новое событие</h2>
@@ -1963,15 +1856,15 @@
                 <span>Как добавить событие</span>
               </div>
               <ul>
-                <li>Тема обязательна, комментарий и файл — при необходимости.</li>
+                <li>Тема обязательна, текстовый комментарий — при необходимости.</li>
                 <li>Тему можно выбрать из подсказок или ввести свою.</li>
                 <li>Для темы «Другое» нужен комментарий от 3 символов.</li>
                 {#if detail?.can.comment_internal}
-                  <li>«Доступно клиенту» открывает событие и файл клиенту.</li>
+                  <li>«Не доступно клиенту» скрывает событие от клиента.</li>
                 {:else if detail?.can.comment}
                   <li>Ваши события видны клиенту.</li>
                 {:else}
-                  <li>Ваши события и файлы видны сотрудникам.</li>
+                  <li>Ваши события видны сотрудникам.</li>
                 {/if}
               </ul>
             </div>
@@ -1979,7 +1872,7 @@
         </div>
 
         <p class="event-composer-hint">
-          Запись в истории заявки. Описание и файл прикрепятся к событию.
+          Запись в истории заявки. Описание будет добавлено к событию.
         </p>
 
         <form class="form composer" onsubmit={saveEvent}>
@@ -1999,102 +1892,26 @@
             </datalist>
           </label>
 
-          <div class="event-optional-links">
-            {#if !commentOpen}
-              <button type="button" class="link-btn" onclick={openComment}>
-                <Icon name="comments" size={14} />
-                Добавить описание
-              </button>
-            {/if}
-            {#if !fileOpen}
-              <button type="button" class="link-btn" onclick={openFile}>
-                <Icon name="file-plus" size={14} />
-                Добавить файл
-              </button>
-            {/if}
-          </div>
-
-          {#if commentOpen}
-            <div class="event-optional-field">
-              <label class="field">
-                <span>Описание</span>
-                <textarea
-                  bind:value={eventComment}
-                  rows="3"
-                  placeholder="Описание события (необязательно)"
-                ></textarea>
-              </label>
-              <button type="button" class="link-btn" onclick={closeComment}>
-                Убрать описание
-              </button>
-            </div>
-          {/if}
-
-          {#if fileOpen}
-            <div class="event-optional-field">
-              {#if uploadedAttachment}
-                <div class="event-file-row">
-                  <span class="file-link">
-                    {uploadedAttachment.name} ({formatSize(uploadedAttachment.size)})
-                  </span>
-                  <button
-                    type="button"
-                    class="link-btn"
-                    disabled={busy}
-                    onclick={() => void removeEventFile()}
-                  >
-                    Убрать файл
-                  </button>
-                </div>
-              {:else if selectedFile}
-                <div class="event-file-row">
-                  <span>{selectedFile.name} ({formatSize(selectedFile.size)})</span>
-                  <button
-                    type="button"
-                    class="link-btn"
-                    disabled={busy}
-                    onclick={clearSelectedEventFile}
-                  >
-                    Убрать файл
-                  </button>
-                </div>
-                <label class="upload">
-                  <input
-                    type="file"
-                    accept=".jpg,.jpeg,.png,.webp,.pdf,.xls,.xlsx,.doc,.docx,.txt,.zip,.rar"
-                    onchange={onEventFileSelected}
-                    disabled={busy}
-                  />
-                  <span>Заменить файл</span>
-                </label>
-              {:else}
-                <label class="upload">
-                  <input
-                    type="file"
-                    accept=".jpg,.jpeg,.png,.webp,.pdf,.xls,.xlsx,.doc,.docx,.txt,.zip,.rar"
-                    onchange={onEventFileSelected}
-                    disabled={busy}
-                  />
-                  <span>Выбрать файл (до 10 МБ)</span>
-                </label>
-                <button type="button" class="link-btn" onclick={() => (fileOpen = false)}>
-                  Скрыть
-                </button>
-              {/if}
-              <span class="event-file-hint">Файл также появится во вкладке «Файлы».</span>
-            </div>
-          {/if}
+          <label class="field">
+            <span>Описание</span>
+            <textarea
+              bind:value={eventComment}
+              rows="3"
+              aria-label="Описание события"
+              placeholder="Описание события (необязательно)"
+            ></textarea>
+          </label>
 
           {#if detail?.can.comment_internal}
             <div class="visibility-row">
               <label class="visibility-toggle">
-                <input type="checkbox" bind:checked={shareWithClient} />
+                <input type="checkbox" bind:checked={hideEventFromClient} />
                 <span class="visibility-body">
-                  <span class="visibility-title">Доступно клиенту</span>
+                  <span class="visibility-title">Не доступно клиенту</span>
                   <span class="visibility-hint">
-                    {shareWithClient
-                      ? 'Клиент увидит событие в карточке и чате'
-                      : 'Событие видят только сотрудники'}
+                    {hideEventFromClient
+                      ? 'Событие видят только сотрудники'
+                      : 'Клиент увидит событие в карточке и чате'}
                   </span>
                 </span>
               </label>
@@ -2113,11 +1930,9 @@
 
     <div
       class="layout"
-      class:single={cardTab === 'chat' || cardTab === 'client' || cardTab === 'files'}
-      role="tabpanel"
-      id={panelId}
-      aria-labelledby={tabId(cardTab)}
-      tabindex="0"
+      class:single={cardTab === 'chat' || cardTab === 'client' || cardTab === 'files' || cardTab === 'comments'}
+      role="region"
+      aria-label={`Заявка: ${currentTabLabel}`}
     >
       <div class="main">
     {#if cardTab === 'client'}
@@ -2227,34 +2042,6 @@
           </dl>
         </div>
 
-        {#if clientCard}
-          <div class="card">
-            <div class="card-head">
-              <h2>Заявки</h2>
-              <a class="link-btn" href={`#${withReturnTo(`/clients/${detail.request.client.id}`, cardReturnFrom)}`}>
-                Все заявки →
-              </a>
-            </div>
-            <div class="client-stats">
-              <div class="client-stat">
-                <span class="client-stat-value">{clientCard.stats.total}</span>
-                <span class="client-stat-label">всего</span>
-              </div>
-              <div class="client-stat">
-                <span class="client-stat-value">{clientCard.stats.open}</span>
-                <span class="client-stat-label">открыто</span>
-              </div>
-              <div class="client-stat">
-                <span class="client-stat-value">{clientCard.stats.closed}</span>
-                <span class="client-stat-label">закрыто</span>
-              </div>
-              <div class="client-stat" class:overdue={clientCard.stats.overdue > 0}>
-                <span class="client-stat-value">{clientCard.stats.overdue}</span>
-                <span class="client-stat-label">просрочено</span>
-              </div>
-            </div>
-          </div>
-        {/if}
       </div>
     {/if}
 
@@ -2299,19 +2086,22 @@
         </div>
 
         {#if detail.items.length === 0}
-          <div class="items-empty">
-            <span class="items-empty-icon"><Icon name="cart" size={20} /></span>
-            <strong>Состав пуст</strong>
-            {#if !detail.can.closed}
-              <p class="muted">Добавьте номенклатуру из склада — цены и остатки подтянутся автоматически.</p>
+          <EmptyState
+            icon="cart"
+            title="Состав пуст"
+            description={detail.can.closed
+              ? ''
+              : 'Добавьте номенклатуру из склада — цены и остатки подтянутся автоматически.'}
+          >
+            {#snippet action()}
+              {#if detail?.can.edit_items}
+                <Button variant="ghost" onclick={openPicker}>
+                  <Icon name="plus" size={16} />
+                  Добавить из склада
+                </Button>
               {/if}
-            {#if detail.can.edit_items}
-              <Button variant="ghost" onclick={openPicker}>
-                <Icon name="plus" size={16} />
-                Добавить из склада
-              </Button>
-            {/if}
-          </div>
+            {/snippet}
+          </EmptyState>
         {:else}
           <div class="items-table">
             <div class="it-row it-head" class:prices={showPrices}>
@@ -2353,21 +2143,28 @@
                     type="button"
                     class="item-qty"
                     title="Изменить количество"
+                    aria-label={`Количество: ${qtyText(item)}`}
                     onclick={() => openItemModal(item)}
                   >
-                    {qtyText(item)}
+                    <span class="cell-label">Кол-во: </span>{qtyText(item)}
                   </button>
                 {:else}
-                  <span class="item-qty-static">{qtyText(item)}</span>
+                  <span class="item-qty-static">
+                    <span class="cell-label">Кол-во: </span>{qtyText(item)}
+                  </span>
                 {/if}
 
-                <span class="it-wh" title={item.warehouse_name || ''}>{item.warehouse_name || '—'}</span>
+                <span class="it-wh" title={item.warehouse_name || ''}>
+                  <span class="cell-label">Склад: </span>{item.warehouse_name || '—'}
+                </span>
 
                 {#if showPrices}
                   <span class="it-price" class:missing={item.price === null}>
-                    {formatPrice(item.price)}
+                    <span class="cell-label">Цена: </span>{formatPrice(item.price)}
                   </span>
-                  <span class="it-sum">{formatPrice(item.sum ?? null)}</span>
+                  <span class="it-sum">
+                    <span class="cell-label">Сумма: </span>{formatPrice(item.sum ?? null)}
+                  </span>
                 {/if}
 
                 {#if detail.can.edit_items}
@@ -2564,13 +2361,11 @@
         </div>
 
         {#if historyFeed.length === 0}
-          <div class="events-empty">
-            <span class="events-empty-icon"><Icon name="history" size={20} /></span>
-            <strong>{detail?.can.closed ? 'Записей нет' : 'Записей пока нет'}</strong>
-            {#if !detail?.can.closed}
-              <span class="muted">Добавьте событие — оно появится здесь.</span>
-            {/if}
-          </div>
+          <EmptyState
+            icon="history"
+            title={detail?.can.closed ? 'Записей нет' : 'Записей пока нет'}
+            description={detail?.can.closed ? '' : 'Добавьте событие — оно появится здесь.'}
+          />
         {:else}
           <div class="discussion">
             {#each historyFeed as item (`${item.kind}-${item.id}`)}
@@ -2596,6 +2391,7 @@
     {/snippet}
 
     {#if cardTab === 'comments'}
+      {@render eventComposer()}
       {@render eventList()}
     {/if}
 
@@ -2615,17 +2411,22 @@
         <p class="muted chat-hint">
           Заявка {detail.request.number} · переписка с {isStaff ? 'клиентом' : 'менеджером'}
         </p>
-        {#if detail.can.closed}
-          <p class="muted chat-unavailable">Заявка закрыта — отправка сообщений недоступна</p>
-        {/if}
-
         <div class="chat-body">
           {#if chatLoading}
             <div class="center chat-center"><Spinner size={22} /></div>
           {:else if chatMessages.length === 0}
-            <p class="muted chat-empty">Сообщений по этой заявке пока нет</p>
+            <EmptyState
+              icon="chat"
+              title="Сообщений пока нет"
+              description={detail.can.closed ? '' : 'Напишите первое сообщение по заявке.'}
+            />
           {:else}
-            <div class="chat-list" bind:this={chatListEl}>
+            <div
+              class="chat-list"
+              bind:this={chatListEl}
+              role="log"
+              aria-label={`Сообщения по заявке ${detail.request.number}`}
+            >
               {#each chatMessages as message (message.id)}
                 <div class="chat-msg" class:mine={message.is_mine}>
                   <div class="cm-head">
@@ -2662,6 +2463,7 @@
               rows="1"
               maxlength="4000"
               placeholder="Сообщение по заявке"
+              aria-label="Сообщение по заявке"
             ></textarea>
             <Button
               type="submit"
@@ -2681,82 +2483,7 @@
     {/if}
 
     {#if cardTab === 'files'}
-      <div class="card">
-        <div class="card-head">
-          <h2>Файлы заявки</h2>
-          {#if attachments.length > 0}
-            <span class="muted">{attachments.length}</span>
-          {/if}
-        </div>
-
-        {#if attachments.length === 0}
-          <div class="files-empty">
-            <Icon name="files" size={22} />
-            <span class="files-empty-title">{detail.can.closed ? 'Файлов нет' : 'Файлов пока нет'}</span>
-            {#if !detail.can.closed}
-              <span class="files-empty-hint">Добавьте файл в блоке «Добавить файл»</span>
-            {/if}
-          </div>
-        {/if}
-
-        <ul class="files">
-          {#each attachments as file (file.id)}
-            <li>
-              <div class="file-type" aria-hidden="true">{fileExtension(file.name)}</div>
-              <div class="file-info">
-                <div class="file-name-row">
-                  <button
-                    type="button"
-                    class="file-link"
-                    title={file.name}
-                    onclick={() => void downloadFile(file)}
-                  >
-                    {file.name}
-                  </button>
-                  {#if isStaff && file.is_internal}
-                    <span class="file-internal">Внутренний</span>
-                  {/if}
-                </div>
-                <span class="file-meta">
-                  {formatSize(file.size)} · {file.user.name} · {formatDateTime(file.created_at)}
-                </span>
-                {#if file.comment}
-                  <div class="file-comment">{file.comment}</div>
-                {/if}
-              </div>
-              <div class="file-actions">
-                <button
-                  type="button"
-                  class="file-action"
-                  title="Скачать файл"
-                  aria-label={`Скачать: ${file.name}`}
-                  onclick={() => void downloadFile(file)}
-                >
-                  <Icon name="download" size={15} />
-                </button>
-                {#if file.can_delete}
-                  <button
-                    type="button"
-                    class="file-action danger"
-                    title="Удалить файл"
-                    aria-label={`Удалить: ${file.name}`}
-                    disabled={busy}
-                    onclick={() => requestFileDelete(file)}
-                  >
-                    <Icon name="trash" size={15} />
-                  </button>
-                {/if}
-              </div>
-            </li>
-          {/each}
-        </ul>
-      </div>
-
-        {#if detail.can.closed}
-          <div class="card">
-            <p class="muted closed-section-hint">Заявка закрыта — добавление файлов недоступно.</p>
-          </div>
-        {:else}
+        {#if !detail.can.closed}
         <div class="card files-upload-card">
           <div class="card-head">
             <h2>Добавить файл</h2>
@@ -2764,8 +2491,8 @@
 
           <p class="files-upload-hint">
             В истории появится запись «Прикреплён файл».
-            <button type="button" class="link-btn" onclick={() => void openEventWithFile()}>
-              Добавить событие с файлом →
+            <button type="button" class="link-btn" onclick={() => void openCardTab('comments')}>
+              Добавить событие →
             </button>
           </p>
 
@@ -2836,7 +2563,7 @@
                   <label class="visibility-toggle">
                     <input type="checkbox" bind:checked={uploadInternal} />
                     <span class="visibility-body">
-                      <span class="visibility-title">Внутренний файл</span>
+                      <span class="visibility-title">Не доступно клиенту</span>
                       <span class="visibility-hint">
                         {uploadInternal
                           ? 'Файл увидят только сотрудники'
@@ -2867,56 +2594,106 @@
           </form>
         </div>
         {/if}
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Файлы заявки</h2>
+          {#if attachments.length > 0}
+            <span class="muted">{attachments.length}</span>
+          {/if}
+        </div>
+
+        {#if attachments.length === 0}
+          <EmptyState
+            icon="files"
+            title={detail.can.closed ? 'Файлов нет' : 'Файлов пока нет'}
+            description={detail.can.closed ? '' : 'Добавьте файл в блоке выше.'}
+          />
+        {/if}
+
+        <ul class="files">
+          {#each attachments as file (file.id)}
+            <li>
+              <div class="file-type" aria-hidden="true">{fileExtension(file.name)}</div>
+              <div class="file-info">
+                <div class="file-name-row">
+                  <button
+                    type="button"
+                    class="file-link"
+                    title={file.name}
+                    onclick={() => void downloadFile(file)}
+                  >
+                    {file.name}
+                  </button>
+                  {#if isStaff && file.is_internal}
+                    <span class="file-internal">Внутренний</span>
+                  {/if}
+                </div>
+                <span class="file-meta">
+                  {formatSize(file.size)} · {file.user.name} · {formatDateTime(file.created_at)}
+                </span>
+                {#if file.comment}
+                  <div class="file-comment">{file.comment}</div>
+                {/if}
+              </div>
+              <div class="file-actions">
+                <button
+                  type="button"
+                  class="file-action"
+                  title="Скачать файл"
+                  aria-label={`Скачать: ${file.name}`}
+                  onclick={() => void downloadFile(file)}
+                >
+                  <Icon name="download" size={15} />
+                </button>
+                {#if file.can_delete}
+                  <button
+                    type="button"
+                    class="file-action danger"
+                    title="Удалить файл"
+                    aria-label={`Удалить: ${file.name}`}
+                    disabled={busy}
+                    onclick={() => requestFileDelete(file)}
+                  >
+                    <Icon name="trash" size={15} />
+                  </button>
+                {/if}
+              </div>
+            </li>
+          {/each}
+        </ul>
+      </div>
+
     {/if}
 
       </div>
 
-      {#if cardTab === 'request' || cardTab === 'comments'}
+      {#if cardTab === 'request'}
       <aside class="side">
-        {#if cardTab === 'request'}
+        {#if cardTab === 'request' && detail.request.body.trim() !== ''}
           <div class="card side-description-card">
             <div class="card-head">
               <h2>Описание</h2>
-              {#if detail.can.edit_text}
-                <button
-                  type="button"
-                  class="param-edit"
-                  title={detail.request.body ? 'Изменить описание' : 'Добавить описание'}
-                  aria-label={detail.request.body ? 'Изменить описание' : 'Добавить описание'}
-                  onclick={openBody}
-                >
-                  <Icon name="edit" size={14} />
-                </button>
-              {/if}
             </div>
-            {#if detail.request.body}
-              <div
-                class="overview-text side-description-text"
-                class:clamped={descriptionLong && !descriptionExpanded}
+            <div
+              class="overview-text side-description-text"
+              class:clamped={descriptionLong && !descriptionExpanded}
+            >
+              {detail.request.body}
+            </div>
+            {#if descriptionLong}
+              <button
+                type="button"
+                class="link-btn side-description-more"
+                onclick={() => (descriptionExpanded = !descriptionExpanded)}
               >
-                {detail.request.body}
-              </div>
-              {#if descriptionLong}
-                <button
-                  type="button"
-                  class="link-btn side-description-more"
-                  onclick={() => (descriptionExpanded = !descriptionExpanded)}
-                >
-                  {descriptionExpanded ? 'Свернуть' : 'Показать полностью'}
-                </button>
-              {/if}
-            {:else}
-              <p class="muted">Описание не заполнено</p>
+                {descriptionExpanded ? 'Свернуть' : 'Показать полностью'}
+              </button>
             {/if}
           </div>
         {/if}
 
-        {#if cardTab === 'comments'}
-          {@render eventComposer()}
-        {/if}
-
-        {#if cardTab !== 'comments'}
-          <div class="card">
+        <div class="card">
             <div class="card-head">
               <h2>Параметры</h2>
             </div>
@@ -2939,32 +2716,10 @@
                   <span class="muted">Не назначен</span>
                 {/if}
               </dd>
-              {#if detail.can.assign}
-                <button
-                  type="button"
-                  class="param-edit"
-                  title="Изменить менеджера"
-                  aria-label="Изменить менеджера"
-                  onclick={openTransfer}
-                >
-                  <Icon name="edit" size={14} />
-                </button>
-              {/if}
             </div>
             <div>
               <dt>Приоритет</dt>
               <dd>{priorityLabel(detail.request.priority)}</dd>
-              {#if detail.can.meta}
-                <button
-                  type="button"
-                  class="param-edit"
-                  title="Изменить приоритет"
-                  aria-label="Изменить приоритет"
-                  onclick={openPriority}
-                >
-                  <Icon name="edit" size={14} />
-                </button>
-              {/if}
             </div>
             <div>
               <dt>Срок</dt>
@@ -2975,17 +2730,6 @@
                   <span class="muted">Не указан</span>
                 {/if}
               </dd>
-              {#if detail.can.meta}
-                <button
-                  type="button"
-                  class="param-edit"
-                  title="Изменить срок"
-                  aria-label="Изменить срок"
-                  onclick={openDue}
-                >
-                  <Icon name="edit" size={14} />
-                </button>
-              {/if}
             </div>
             <div>
               <dt>Создана</dt>
@@ -3003,14 +2747,19 @@
             {/if}
           </dl>
         </div>
-        {/if}
 
       </aside>
       {/if}
     </div>
 
-    <Modal open={itemModalOpen} title="Количество" onclose={() => (itemModalOpen = false)}>
+    <Modal
+      open={itemModalOpen}
+      title="Количество"
+      announcement={itemModalError || actionError}
+      onclose={() => (itemModalOpen = false)}
+    >
       <div class="form">
+        {@render modalError()}
         <p class="muted">{itemModalName}</p>
 
         <div class="qty-row">
@@ -3018,97 +2767,82 @@
           <input
             class="qty-input"
             type="number"
-            min="0"
+            min="0.001"
             step="any"
             bind:value={itemModalQty}
             aria-label="Количество"
           />
           <button type="button" class="step" aria-label="Увеличить" onclick={() => changeItemQty(1)}>+</button>
           {#if itemModalUnit}<span class="qty-unit">{itemModalUnit}</span>{/if}
+        </div>
 
-          <div class="qty-actions">
-            <Button loading={busy} onclick={() => void saveItemQty()}>Сохранить</Button>
-            <Button variant="ghost" disabled={busy} onclick={() => (itemModalOpen = false)}>Отмена</Button>
-          </div>
+        {#if itemModalError}
+          <div class="alert modal-error" role="alert">{itemModalError}</div>
+        {/if}
+
+        <div class="modal-actions">
+          <Button variant="ghost" disabled={busy} onclick={() => (itemModalOpen = false)}>Отмена</Button>
+          <Button loading={busy} onclick={() => void saveItemQty()}>Сохранить</Button>
         </div>
       </div>
     </Modal>
 
-    <Modal open={deleteOpen} title="Удаление номенклатуры" onclose={() => void cancelDelete()}>
+    <Modal
+      open={deleteOpen}
+      title="Убрать позицию"
+      announcement={actionError}
+      onclose={() => void cancelDelete()}
+    >
       <div class="form">
-        <p class="muted">Удалить номенклатуру «{deleteItemName}» из состава заявки?</p>
+        {@render modalError()}
+        <p class="muted">Убрать «{deleteItemName}» из состава заявки?</p>
 
         <textarea
           bind:value={deleteComment}
           rows="2"
+          aria-label="Комментарий к удалению"
           placeholder="Комментарий (не обязательно)"
         ></textarea>
 
-        <div class="row">
-          <Button variant="danger" loading={busy} onclick={() => void confirmDelete()}>Удалить</Button>
+        <div class="modal-actions">
           <Button variant="ghost" disabled={busy} onclick={() => void cancelDelete()}>Отмена</Button>
+          <Button variant="danger" loading={busy} onclick={() => void confirmDelete()}>Удалить</Button>
         </div>
       </div>
     </Modal>
 
-    <Modal open={fileDeleteOpen} title="Удаление файла" onclose={() => void cancelFileDelete()}>
+    <Modal
+      open={fileDeleteOpen}
+      title="Удаление файла"
+      announcement={actionError}
+      onclose={() => void cancelFileDelete()}
+    >
       <div class="form">
+        {@render modalError()}
         <p class="muted">
           Удалить файл <strong class="file-delete-name">{fileToDelete?.name}</strong>?
           Это действие нельзя отменить.
         </p>
 
-        <div class="row">
-          <Button variant="danger" loading={busy} onclick={() => void confirmFileDelete()}>
-            Удалить
-          </Button>
+        <div class="modal-actions">
           <Button variant="ghost" disabled={busy} onclick={() => void cancelFileDelete()}>
             Отмена
           </Button>
+          <Button variant="danger" loading={busy} onclick={() => void confirmFileDelete()}>
+            Удалить
+          </Button>
         </div>
       </div>
     </Modal>
 
-    <Modal open={itemsSortOpen} title="Сортировка" onclose={() => (itemsSortOpen = false)}>
-      <p class="sort-hint">Выберите поле и направление сортировки состава заявки.</p>
-
-      <div class="sort-list" role="list">
-        {#each itemsSortFields as field (field.label)}
-          {@const active = itemsSortDraft === field.asc || itemsSortDraft === field.desc}
-          <div class="sort-row" class:active role="listitem">
-            <span class="sort-row-label">{field.label}</span>
-            <button
-              type="button"
-              class="dir-btn"
-              class:on={itemsSortDraft === field.asc}
-              title={`${field.label}: по возрастанию`}
-              aria-label={`${field.label}: по возрастанию`}
-              onclick={() => toggleItemsSort(field.asc)}
-            >
-              <Icon name="arrow-up" size={16} />
-            </button>
-            <button
-              type="button"
-              class="dir-btn"
-              class:on={itemsSortDraft === field.desc}
-              title={`${field.label}: по убыванию`}
-              aria-label={`${field.label}: по убыванию`}
-              onclick={() => toggleItemsSort(field.desc)}
-            >
-              <Icon name="arrow-down" size={16} />
-            </button>
-          </div>
-        {/each}
-      </div>
-
-      <div class="modal-actions">
-        <Button variant="text" size="lg" onclick={resetItemsSort}>Сбросить</Button>
-        <div class="modal-buttons">
-          <Button variant="ghost" size="lg" onclick={() => (itemsSortOpen = false)}>Отмена</Button>
-          <Button size="lg" onclick={applyItemsSort}>Применить</Button>
-        </div>
-      </div>
-    </Modal>
+    <SortDialog
+      open={itemsSortOpen}
+      fields={sortDialogFields}
+      sort={itemsSort}
+      defaultValue="name_asc"
+      onclose={() => (itemsSortOpen = false)}
+      onapply={applyItemsSort}
+    />
 
     <Modal open={copyOpen} title="Копировать заявку" onclose={() => (copyOpen = false)}>
       <div class="form">
@@ -3117,36 +2851,52 @@
           изменений. Перенесутся тема, описание, клиент, приоритет и состав; файлы и история — нет.
         </p>
 
-        <div class="row">
-          <Button onclick={confirmCopy}>Создать копию</Button>
+        <div class="modal-actions">
           <Button variant="ghost" onclick={() => (copyOpen = false)}>Отмена</Button>
+          <Button onclick={confirmCopy}>Создать копию</Button>
         </div>
       </div>
     </Modal>
 
-    <Modal open={statusOpen} title="Смена статуса" onclose={() => (statusOpen = false)}>
+    <Modal
+      open={statusOpen}
+      title="Изменить статус"
+      announcement={actionError}
+      onclose={() => (statusOpen = false)}
+    >
       <div class="form">
+        {@render modalError()}
         <p class="muted">Текущий статус: {detail.request.status.title}</p>
 
         <form class="form" onsubmit={submitTransition}>
-          <select bind:value={targetStatus} required>
+          <Select label="Новый статус" bind:value={targetStatus} disabled={busy}>
             <option value="" disabled>Выберите статус</option>
             {#each selectableStatuses as status}
               <option value={status.code}>{status.title}</option>
             {/each}
-          </select>
+          </Select>
 
-          <textarea
-            bind:value={transitionComment}
-            rows="3"
-            placeholder="Комментарий к смене статуса (не обязательно)"
-          ></textarea>
+          <label class="field">
+            <span class="label">Комментарий</span>
+            <textarea
+              bind:value={transitionComment}
+              rows="3"
+              aria-label="Комментарий к смене статуса"
+              aria-describedby={targetStatus === 'canceled' ? 'cancel-reason-hint' : undefined}
+              placeholder="Не обязательно"
+            ></textarea>
+          </label>
 
           {#if targetStatus === 'canceled'}
-            <p class="muted">Для отмены укажите причину — минимум 3 символа.</p>
+            <p class="muted" id="cancel-reason-hint">
+              Для отмены укажите причину — минимум 3 символа.
+            </p>
           {/if}
 
-          <div class="row">
+          <div class="modal-actions">
+            <Button variant="ghost" disabled={busy} onclick={() => (statusOpen = false)}>
+              Отмена
+            </Button>
             <Button
               type="submit"
               loading={busy}
@@ -3160,127 +2910,193 @@
       </div>
     </Modal>
 
-    <Modal open={subjectOpen} title="Название заявки" onclose={() => (subjectOpen = false)}>
+    <Modal
+      open={textEditOpen}
+      title="Название и описание"
+      size="md"
+      announcement={actionError}
+      onclose={() => (textEditOpen = false)}
+    >
       <div class="form">
+        {@render modalError()}
         <label class="field">
           <span>Название</span>
-          <input type="text" bind:value={subjectDraft} placeholder="Коротко: что нужно" />
+          <input
+            type="text"
+            bind:value={subjectDraft}
+            maxlength="255"
+            aria-label="Название заявки"
+            placeholder="Коротко: что нужно"
+          />
         </label>
 
-        <div class="row">
-          <Button
-            loading={metaBusy}
-            disabled={subjectDraft.trim() === ''}
-            onclick={() => void saveSubject()}
-          >
-            Сохранить
-          </Button>
-        </div>
-      </div>
-    </Modal>
-
-    <Modal open={bodyOpen} title="Описание заявки" onclose={() => (bodyOpen = false)}>
-      <div class="form">
-        <textarea bind:value={bodyDraft} rows="6" placeholder="Детали: объект, сроки, количество"></textarea>
-
-        <div class="row">
-          <Button loading={metaBusy} onclick={() => void saveBody()}>Сохранить</Button>
-        </div>
-      </div>
-    </Modal>
-
-    <Modal open={priorityOpen} title="Приоритет заявки" onclose={() => (priorityOpen = false)}>
-      <div class="form">
-        <div class="radio-list">
-          {#each priorityOptions as option (option.value)}
-            <label class="radio">
-              <input type="radio" bind:group={metaPriority} value={option.value} />
-              <span>{option.label}</span>
-            </label>
-          {/each}
-        </div>
-
-        <div class="row">
-          <Button loading={metaBusy} onclick={() => void savePriority()}>Сохранить</Button>
-        </div>
-      </div>
-    </Modal>
-
-    <Modal open={dueOpen} title="Срок заявки" onclose={() => (dueOpen = false)}>
-      <div class="form">
         <label class="field">
-          <span>Дата и время</span>
-          <input type="datetime-local" bind:value={metaDue} />
+          <span>Описание</span>
+          <textarea
+            bind:value={bodyDraft}
+            rows="5"
+            maxlength="5000"
+            aria-label="Описание заявки"
+            placeholder="Детали: объект, сроки, количество"
+          ></textarea>
         </label>
 
-        <textarea
-          bind:value={metaDueComment}
-          rows="2"
-          placeholder="Комментарий к изменению срока (обязательно)"
-        ></textarea>
+        <label class="field">
+          <span>Комментарий для истории</span>
+          <textarea
+            bind:value={textEditComment}
+            rows="2"
+            aria-label="Комментарий к изменению названия и описания"
+            placeholder="Не обязательно"
+          ></textarea>
+        </label>
 
-        <div class="row">
-          <Button
-            loading={metaBusy}
-            disabled={metaDue.trim() === '' || metaDueComment.trim().length < 3}
-            onclick={() => void saveDue()}
-          >
-            Сохранить
+        <div class="modal-actions">
+          <Button variant="ghost" disabled={metaBusy} onclick={() => (textEditOpen = false)}>
+            Отмена
           </Button>
+          <Button loading={metaBusy} onclick={() => void saveTextEdit()}>Сохранить</Button>
         </div>
       </div>
     </Modal>
 
-    <Modal open={transferOpen} title="Передать заявку" onclose={() => (transferOpen = false)}>
+    <Modal
+      open={priorityEditOpen}
+      title="Приоритет заявки"
+      announcement={actionError}
+      onclose={() => (priorityEditOpen = false)}
+    >
       <div class="form">
+        {@render modalError()}
+        <div class="field">
+          <span>Приоритет</span>
+          <div class="radio-list">
+            {#each priorityOptions as option (option.value)}
+              <label class="radio">
+                <input type="radio" bind:group={metaPriority} value={option.value} />
+                <span>{option.label}</span>
+              </label>
+            {/each}
+          </div>
+        </div>
+
+        <label class="field">
+          <span>Комментарий для истории</span>
+          <textarea
+            bind:value={priorityEditComment}
+            rows="2"
+            aria-label="Комментарий к изменению приоритета"
+            placeholder="Не обязательно"
+          ></textarea>
+        </label>
+
+        <div class="modal-actions">
+          <Button variant="ghost" disabled={metaBusy} onclick={() => (priorityEditOpen = false)}>
+            Отмена
+          </Button>
+          <Button loading={metaBusy} onclick={() => void savePriorityEdit()}>Сохранить</Button>
+        </div>
+      </div>
+    </Modal>
+
+    <Modal
+      open={dueEditOpen}
+      title="Срок заявки"
+      announcement={actionError}
+      onclose={() => (dueEditOpen = false)}
+    >
+      <div class="form">
+        {@render modalError()}
+        <label class="field">
+          <span>Срок</span>
+          <input type="datetime-local" bind:value={metaDue} aria-label="Срок заявки" />
+        </label>
+
+        <label class="field">
+          <span>Комментарий для истории</span>
+          <textarea
+            bind:value={dueEditComment}
+            rows="2"
+            aria-label="Комментарий к изменению срока"
+            placeholder="Обязателен, если срок меняется"
+          ></textarea>
+        </label>
+
+        <div class="modal-actions">
+          <Button variant="ghost" disabled={metaBusy} onclick={() => (dueEditOpen = false)}>
+            Отмена
+          </Button>
+          <Button loading={metaBusy} onclick={() => void saveDueEdit()}>Сохранить</Button>
+        </div>
+      </div>
+    </Modal>
+
+    <Modal
+      open={transferOpen}
+      title="Изменить менеджера"
+      announcement={actionError}
+      onclose={() => (transferOpen = false)}
+    >
+      <div class="form">
+        {@render modalError()}
         <p class="muted">
           Текущий менеджер: {detail.request.manager?.name ?? 'не назначен'}
         </p>
 
-        <select bind:value={transferTarget} required>
+        <Select label="Новый менеджер" bind:value={transferTarget} disabled={busy}>
           <option value={0} disabled>Выберите менеджера</option>
           {#each transferableManagers as manager}
             <option value={manager.id}>{manager.name}</option>
           {/each}
-        </select>
+        </Select>
 
-        <textarea
-          bind:value={transferComment}
-          rows="2"
-          placeholder="Пояснение: почему передаёте (обязательно)"
-        ></textarea>
+        <label class="field">
+          <span class="label">Комментарий</span>
+          <textarea
+            bind:value={transferComment}
+            rows="2"
+            aria-label="Комментарий к передаче"
+            placeholder="Пояснение: почему передаёте (обязательно)"
+          ></textarea>
+        </label>
+
+        {#if detail.previous_manager && detail.previous_manager.id !== detail.request.manager?.id}
+          <button
+            type="button"
+            class="link-btn"
+            disabled={busy}
+            onclick={returnToPrevious}
+          >
+            Вернуть: {detail.previous_manager.name}
+          </button>
+        {/if}
 
         <div class="modal-actions">
-          <div class="modal-buttons">
-            <Button variant="ghost" disabled={busy} onclick={() => (transferOpen = false)}>
-              Отмена
-            </Button>
-            {#if detail.previous_manager && detail.previous_manager.id !== detail.request.manager?.id}
-              <Button variant="ghost" disabled={busy} onclick={returnToPrevious}>
-                Вернуть: {detail.previous_manager.name}
-              </Button>
-            {/if}
-            <Button
-              loading={busy}
-              disabled={transferTarget <= 0 || transferComment.trim().length < 3}
-              onclick={submitTransfer}
-            >
-              Передать заявку
-            </Button>
-          </div>
+          <Button variant="ghost" disabled={busy} onclick={() => (transferOpen = false)}>
+            Отмена
+          </Button>
+          <Button
+            loading={busy}
+            disabled={transferTarget <= 0 || transferComment.trim().length < 3}
+            onclick={submitTransfer}
+          >
+            Передать заявку
+          </Button>
         </div>
       </div>
     </Modal>
 
     {#if canEditLots}
-      <Modal open={lotIssueOpen} title="Списать партии" onclose={() => (lotIssueOpen = false)}>
+      <Modal
+        open={lotModal !== null}
+        title={lotModal?.mode === 'return' ? 'Вернуть партию' : 'Списание партий'}
+        announcement={actionError}
+        onclose={() => (lotModal = null)}
+      >
         <div class="form">
-          {#if (lotState?.levels.length ?? 0) === 0}
-            <p class="muted">Нет партий, доступных для списания.</p>
-            <div class="row">
-              <Button variant="ghost" onclick={() => (lotIssueOpen = false)}>Закрыть</Button>
-            </div>
-          {:else}
+          {@render modalError()}
+
+          {#if lotModal?.mode === 'issue'}
             <p class="muted">Списание уменьшает зарезервированное количество по выбранной позиции.</p>
 
             <Select label="Позиция" bind:value={lotIssueLevelId} disabled={lotsBusy}>
@@ -3316,19 +3132,8 @@
             />
             <p class="muted">Ключ можно заменить — он защищает от повторного списания.</p>
 
-            {#if lotIssueNotice !== ''}
-              <div class="notice" role="status">
-                <span class="notice-icon"><Icon name="check-circle" size={16} /></span>
-                <span>{lotIssueNotice}</span>
-              </div>
-            {/if}
-
             <div class="modal-actions">
-              <Button
-                variant="ghost"
-                disabled={lotsBusy}
-                onclick={() => (lotIssueOpen = false)}
-              >
+              <Button variant="ghost" disabled={lotsBusy} onclick={() => (lotModal = null)}>
                 Отмена
               </Button>
               <Button
@@ -3342,18 +3147,7 @@
                 Списать
               </Button>
             </div>
-          {/if}
-        </div>
-      </Modal>
-
-      <Modal open={lotReturnOpen} title="Вернуть партию" onclose={() => (lotReturnOpen = false)}>
-        <div class="form">
-          {#if lotReturnIssue === null}
-            <p class="muted">Списание не выбрано.</p>
-            <div class="row">
-              <Button variant="ghost" onclick={() => (lotReturnOpen = false)}>Закрыть</Button>
-            </div>
-          {:else}
+          {:else if lotModal?.mode === 'return' && lotReturnIssue}
             {@const issue = lotReturnIssue}
             <p class="muted">
               Партия: {lotCodes.get(issue.lot_id) ?? issue.lot_code ?? `Партия ${issue.lot_id}`}
@@ -3382,19 +3176,8 @@
             />
             <p class="muted">Ключ можно заменить — он защищает от повторного возврата.</p>
 
-            {#if lotReturnNotice !== ''}
-              <div class="notice" role="status">
-                <span class="notice-icon"><Icon name="check-circle" size={16} /></span>
-                <span>{lotReturnNotice}</span>
-              </div>
-            {/if}
-
             <div class="modal-actions">
-              <Button
-                variant="ghost"
-                disabled={lotsBusy}
-                onclick={() => (lotReturnOpen = false)}
-              >
+              <Button variant="ghost" disabled={lotsBusy} onclick={() => (lotModal = null)}>
                 Отмена
               </Button>
               <Button
@@ -3484,35 +3267,10 @@
     margin: 0;
   }
 
-  .client-stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-    gap: var(--space-3);
-  }
 
-  .client-stat {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: var(--space-3);
-    border: 1px solid var(--border-secondary);
-    border-radius: var(--radius-sm);
-    background: var(--bg);
-  }
 
-  .client-stat-value {
-    font-size: 20px;
-    font-weight: 600;
-  }
 
-  .client-stat-label {
-    color: var(--muted);
-    font-size: 12px;
-  }
 
-  .client-stat.overdue .client-stat-value {
-    color: var(--danger);
-  }
 
   .main,
   .side {
@@ -3526,36 +3284,52 @@
     .layout {
       grid-template-columns: minmax(0, 1fr);
     }
+
+    /* Ключевые факты и композер событий идут до длинной ленты/состава. */
+    .side {
+      order: -1;
+    }
   }
 
-  .back {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: none;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--muted);
-    cursor: pointer;
-  }
-
-  .back:hover {
-    background: var(--fill-hover);
-    color: var(--primary);
-  }
-
-  .req-number {
-    color: var(--muted);
-    font-size: var(--font-sm);
+  .req-id {
     font-variant-numeric: tabular-nums;
+  }
+
+  .req-date {
+    color: var(--muted);
+    font-weight: 400;
+    white-space: nowrap;
+  }
+
+  .request-identity {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
+  }
+
+  .request-subject {
+    margin: 0;
+    font-size: var(--font-lg);
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .request-client {
+    margin: 0;
+    color: var(--text-description);
+    font-size: var(--font-sm);
+  }
+
+  .request-statuses {
+    margin-top: 2px;
   }
 
   .status-chip {
     display: inline-flex;
     align-items: center;
+    gap: 2px;
     padding: 0;
     border: none;
     background: transparent;
@@ -3578,66 +3352,6 @@
     font-weight: 500;
   }
 
-  .hero-tabs {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-    max-width: 100%;
-    overflow-x: auto;
-  }
-
-  .hero-tab {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 36px;
-    padding: 0 12px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--muted);
-    font-size: 13px;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background-color 0.12s ease, color 0.12s ease;
-  }
-
-  .hero-tab:hover {
-    background: var(--fill-hover);
-    color: var(--text);
-  }
-
-  .hero-tab.active,
-  .hero-tab.unread {
-    border-color: var(--primary-border);
-    background: var(--primary-bg);
-    color: var(--primary);
-  }
-
-  .tab-label {
-    font-weight: 500;
-  }
-
-  .tab-count {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    border-radius: var(--radius-pill);
-    background: var(--primary-bg);
-    color: var(--primary);
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 1;
-  }
-
-  .hero-tab.active .tab-count {
-    background: var(--primary);
-    color: var(--on-primary);
-  }
 
   .notify-close {
     display: inline-flex;
@@ -3733,26 +3447,7 @@
     text-align: right;
   }
 
-  .param-edit {
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: 50%;
-    background: none;
-    color: var(--muted);
-    cursor: pointer;
-  }
 
-  .param-edit:hover {
-    border-color: var(--border);
-    background: var(--surface);
-    color: var(--primary);
-  }
 
   .manager-link {
     color: inherit;
@@ -3768,15 +3463,33 @@
   .notice,
   .alert {
     position: relative;
-    z-index: 60;
+    z-index: 45;
     display: flex;
-    align-items: flex-start;
-    gap: var(--space-2);
-    padding: 8px 12px;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 12px 14px;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
     color: var(--text);
     font-size: 14px;
+    font-weight: 500;
+  }
+
+  .closed-banner {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 10px 14px;
+    border: 1px solid var(--warning-border, var(--border));
+    border-radius: var(--radius-md);
+    background: var(--warning-bg, var(--fill-tertiary));
+    color: var(--text);
+    font-size: 13px;
+  }
+
+  .modal-error {
+    font-size: 13px;
   }
 
   .notice {
@@ -3793,7 +3506,11 @@
   .alert-icon {
     display: inline-flex;
     flex: 0 0 auto;
-    margin-top: 2px;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-pill);
   }
 
   .notice-icon {
@@ -3833,78 +3550,6 @@
     margin-top: var(--space-3);
   }
 
-  .modal-buttons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    margin-left: auto;
-  }
-
-  .sort-hint {
-    margin: 0 0 var(--space-2);
-    color: var(--muted);
-    font-size: 13px;
-  }
-
-  .sort-list {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    max-height: 340px;
-    overflow-y: auto;
-  }
-
-  .sort-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 6px 8px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-sm);
-  }
-
-  .sort-row.active {
-    border-color: var(--primary-border);
-    background: var(--primary-bg);
-  }
-
-  .sort-row.active .sort-row-label {
-    color: var(--text);
-    font-weight: 600;
-  }
-
-  .sort-row-label {
-    flex: 1;
-    min-width: 0;
-    font-size: 14px;
-  }
-
-  .dir-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    cursor: pointer;
-    transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-  }
-
-  .dir-btn:hover {
-    border-color: var(--primary);
-    color: var(--primary);
-  }
-
-  .dir-btn.on {
-    border-color: var(--primary);
-    color: var(--primary);
-    background: var(--primary-bg);
-  }
-
   .items-head {
     display: flex;
     align-items: center;
@@ -3926,41 +3571,10 @@
     white-space: nowrap;
   }
 
-  .closed-section-hint {
-    margin: 0;
-    padding: var(--space-2) 0;
-  }
 
-  .items-empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    padding: var(--space-6) var(--space-4);
-    text-align: center;
-  }
 
-  .items-empty-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    margin-bottom: 2px;
-    border-radius: 50%;
-    background: var(--bg);
-    color: var(--muted);
-  }
 
-  .items-empty strong {
-    font-size: 14px;
-  }
 
-  .items-empty p {
-    max-width: 420px;
-    margin: 0;
-    font-size: 13px;
-  }
 
   .items-icon-btn {
     display: inline-flex;
@@ -3987,6 +3601,10 @@
     border-color: var(--border);
     background: var(--primary-bg);
     color: var(--primary);
+  }
+
+  .cell-label {
+    display: none;
   }
 
   .items-table {
@@ -4093,19 +3711,19 @@
   }
 
   .item-qty {
-    padding: 4px 10px;
-    border: 1px dashed var(--border);
-    border-radius: var(--radius-sm);
+    padding: 4px 6px;
+    border: none;
+    border-bottom: 1px dashed var(--primary-border);
     background: none;
     font: inherit;
     font-weight: 500;
-    color: inherit;
+    color: var(--text);
     cursor: pointer;
   }
 
   .item-qty:hover {
-    border-color: var(--primary);
     color: var(--primary);
+    border-bottom-color: var(--primary);
   }
 
   .it-wh {
@@ -4218,9 +3836,9 @@
       justify-self: start;
     }
 
-    .item-qty::before,
-    .item-qty-static::before {
-      content: 'Кол-во: ';
+    .cell-label {
+      display: inline;
+      margin-right: 4px;
       color: var(--muted);
       font-weight: 400;
     }
@@ -4238,11 +3856,6 @@
       display: block;
     }
 
-    .it-wh::before {
-      content: 'Склад: ';
-      color: var(--muted);
-    }
-
     .it-price {
       grid-area: price;
       min-width: 0;
@@ -4250,23 +3863,11 @@
       white-space: normal;
     }
 
-    .it-price::before {
-      content: 'Цена: ';
-      color: var(--muted);
-      font-weight: 400;
-    }
-
     .it-sum {
       grid-area: sum;
       min-width: 0;
       text-align: right;
       white-space: normal;
-    }
-
-    .it-sum::before {
-      content: 'Сумма: ';
-      color: var(--muted);
-      font-weight: 400;
     }
 
     .it-row .it-del {
@@ -4305,12 +3906,6 @@
     gap: var(--space-2);
   }
 
-  .qty-actions {
-    display: flex;
-    gap: var(--space-2);
-    margin-left: auto;
-  }
-
   .qty-input {
     width: 110px;
     padding: 9px 12px;
@@ -4322,9 +3917,9 @@
   }
 
   .qty-input:focus {
-    border-color: var(--primary);
+    border-color: var(--primary-border);
     outline: none;
-    box-shadow: 0 0 0 2px var(--focus-ring);
+    box-shadow: inset 0 0 0 2px var(--focus-soft);
   }
 
   .qty-unit {
@@ -4375,17 +3970,7 @@
   }
 
   .chat-center,
-  .chat-empty {
-    display: flex;
-    flex: 1 1 auto;
-    align-items: center;
-    justify-content: center;
-    margin: 0;
-  }
 
-  .chat-empty {
-    text-align: center;
-  }
 
   .chat-list {
     display: flex;
@@ -4431,13 +4016,18 @@
   }
 
   .chat-form {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
     display: flex;
     flex: 0 0 auto;
     align-items: flex-end;
     gap: var(--space-2);
     margin-top: 0;
     padding-top: var(--space-3);
+    padding-bottom: env(safe-area-inset-bottom);
     border-top: 1px solid var(--border);
+    background: var(--surface);
   }
 
   .chat-form textarea {
@@ -4455,9 +4045,21 @@
     padding: 0;
   }
 
-  .chat-unavailable {
-    flex: 0 0 auto;
-    margin: 0;
+
+  /* Мобильная навигация AppShell показывается до 767 px. */
+  @media (max-width: 767px) {
+    .chat-card {
+      height: auto;
+      overflow: visible;
+    }
+
+    .chat-list {
+      max-height: 50vh;
+    }
+
+    .chat-form {
+      bottom: calc(64px + env(safe-area-inset-bottom));
+    }
   }
 
   .row {
@@ -4593,42 +4195,8 @@
     cursor: not-allowed;
   }
 
-  .files-empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    padding: var(--space-4) var(--space-2);
-    color: var(--muted);
-    text-align: center;
-  }
 
-  .files-empty-title {
-    color: var(--text);
-    font-size: 14px;
-    font-weight: 500;
-  }
 
-  .files-empty-hint {
-    font-size: 12px;
-  }
-
-  .upload {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    align-self: flex-start;
-    padding: 8px 14px;
-    border: 1px dashed var(--border);
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    font-size: 13px;
-    color: var(--muted);
-  }
-
-  .upload input {
-    display: none;
-  }
 
   .a-route {
     color: var(--primary);
@@ -4660,10 +4228,9 @@
     gap: var(--space-3);
   }
 
-  select,
   textarea {
     padding: 9px 12px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius-sm);
     background: var(--surface);
     font-family: inherit;
@@ -4672,11 +4239,10 @@
     resize: vertical;
   }
 
-  select:focus,
   textarea:focus {
     outline: none;
-    border-color: var(--primary);
-    box-shadow: 0 0 0 2px var(--focus-ring);
+    border-color: var(--primary-border);
+    box-shadow: inset 0 0 0 2px var(--focus-soft);
   }
 
   .t-head {
@@ -4827,53 +4393,6 @@
     margin-top: var(--space-2);
   }
 
-  .event-optional-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
-  .event-optional-links .link-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    font-size: 13px;
-    font-weight: 500;
-  }
-
-  .event-optional-links .link-btn:hover {
-    border-color: var(--primary);
-    color: var(--primary);
-    text-decoration: none;
-  }
-
-  .event-optional-field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    border: 1px solid var(--border-secondary);
-    border-radius: var(--radius-sm);
-  }
-
-  .event-optional-field > .link-btn {
-    align-self: flex-start;
-  }
-
-  .event-file-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    font-size: 13px;
-  }
-
   .file-internal {
     padding: 1px 6px;
     border-radius: 999px;
@@ -4945,12 +4464,6 @@
 
   .event-composer-hint {
     margin: 0 0 var(--space-3);
-    color: var(--muted);
-    font-size: 12px;
-    line-height: 1.4;
-  }
-
-  .event-file-hint {
     color: var(--muted);
     font-size: 12px;
     line-height: 1.4;
@@ -5127,7 +4640,6 @@
       width: 100%;
     }
 
-    .param-edit,
     .notify-close,
     .files-selected-remove,
     .it-del {
@@ -5184,34 +4696,9 @@
     color: var(--muted);
   }
 
-  .events-empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    padding: var(--space-6) var(--space-4);
-    text-align: center;
-  }
 
-  .events-empty-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    margin-bottom: 2px;
-    border-radius: 50%;
-    background: var(--bg);
-    color: var(--muted);
-  }
 
-  .events-empty strong {
-    font-size: 14px;
-  }
 
-  .events-empty .muted {
-    font-size: 13px;
-  }
 
   .discussion-item {
     display: grid;
@@ -5325,34 +4812,11 @@
     resize: vertical;
   }
 
-  .field textarea:focus {
-    border-color: var(--primary);
-    outline: none;
-    box-shadow: 0 0 0 2px var(--focus-ring);
-  }
-
+  .field textarea:focus,
   .field input[type='text']:focus {
-    border-color: var(--primary);
+    border-color: var(--primary-border);
     outline: none;
-    box-shadow: 0 0 0 2px var(--focus-ring);
-  }
-
-  .text-edit {
-    padding: 0;
-    border: none;
-    background: none;
-    font: inherit;
-    color: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .title-edit {
-    overflow-wrap: anywhere;
-  }
-
-  .title-edit:hover {
-    color: var(--primary);
+    box-shadow: inset 0 0 0 2px var(--focus-soft);
   }
 
   .radio {
@@ -5497,32 +4961,7 @@
     margin-top: -4px;
   }
 
-  /* Узкие экраны: вкладки занимают всю ширину шапки. */
-  @media (max-width: 640px) {
-    .hero-tabs {
-      flex: 1 1 100%;
-      width: 100%;
-    }
-
-    .hero-tab {
-      flex: 1 1 auto;
-      min-width: 0;
-      gap: 4px;
-      padding: 0 8px;
-    }
-
-    .tab-count {
-      min-width: 16px;
-      height: 16px;
-      font-size: 10px;
-    }
-  }
-
   @media (max-width: 400px) {
-    .hero-tab :global(svg) {
-      display: none;
-    }
-
     .it-row.prices {
       grid-template-areas:
         'name name del'
@@ -5537,17 +4976,30 @@
     }
   }
 
+  @media (max-width: 480px) {
+    .req-id,
+    .req-date {
+      font-size: 15px;
+    }
+
+    :global(.toolbar-actions .trigger-label) {
+      display: none;
+    }
+
+    :global(.toolbar-actions .menu-trigger.labelled) {
+      min-width: 56px;
+      padding: 0 8px;
+    }
+  }
+
   @media (pointer: coarse) {
     .status-chip,
-    .param-edit,
     .notify-close,
     .it-del,
     .helper-toggle,
-    .hero-tab,
     .items-icon-btn,
     .file-action,
-    .step,
-    .dir-btn {
+    .step {
       min-width: 44px;
       min-height: 44px;
     }
