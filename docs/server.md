@@ -67,15 +67,16 @@ ssh crm7-server "cd /srv/projects/crm7-test && docker compose logs --tail=100 ph
 | Стенд | `CRM7_VERSION` в `.env` | Образ в контейнерах |
 | --- | --- | --- |
 | `crm7-k` | `1.8.17` | `crm7-app/web:1.8.17` (= `sha-372d6b3`) |
-| `crm7-test` | `sha-61117f8` | `crm7-app/web:sha-61117f8` |
+| `crm7-test` | `sha-2947f20` | `crm7-app/web:sha-2947f20` |
 | `crm7-demo` | `1.8.17` | `crm7-app/web:1.8.17` (те же digest) |
 
 `crm7-test` обновлён 30 ноября 2026 вручную: `build_images.py --skip-build --push`
-и `release_crm7.py --env test --tag sha-61117f8` (ветка
-`feature/stage-3.4.5-security-access-hardening`: эталон раздела «Заявки» — новый документ
-`docs/reference-requests.md`, ссылки из `AGENTS.md`/`ui.md`/`list-rollout.md`, контраст статусного
-текста в списке; NEXT-разделы теперь раскатываются по этому эталону).
-Миграций к применению не было (`applied 93, pending 0`), health `ok`/`database ok`.
+и `release_crm7.py --env test --tag sha-2947f20` (ветка
+`feature/stage-3.4.5-security-access-hardening`: эталон раздела «Заявки», CLI-CARD,
+пересортированное меню, усиленная шапка и модалка профиля, четыре типа клиентов
+`CLIENT_TYPE`, документация `docs/reference-requests.md`/`docs/ui.md`/`docs/list-rollout.md`).
+Миграция `093_client_type.sql` применена на тест-стенде (`applied 93, pending 1` → `applied 94, pending 0`),
+health `ok`/`database ok`.
 Предыдущие обновления того же дня: `sha-eb59326` (REQ-LIST — период, ошибка загрузки, seq-защита
 поиска, контраст чипа, гейты черновиков и CTA), `sha-22b3cf2` (REQ-CARD — мета-модалки и меню,
 deep-link вкладок, контрол количества, токены, контраст и ARIA).
