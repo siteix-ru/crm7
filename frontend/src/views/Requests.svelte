@@ -1571,6 +1571,10 @@
     background: color-mix(in srgb, var(--status) 18%, var(--surface));
   }
 
+  :global(:root[data-theme='dark']) .status-text {
+    color: color-mix(in srgb, var(--status, var(--primary)) 55%, var(--text));
+  }
+
   .status-chip-text {
     min-width: 0;
     overflow: hidden;
@@ -1903,7 +1907,7 @@
   }
 
   .status-text {
-    color: var(--status, var(--text));
+    color: color-mix(in srgb, var(--status, var(--primary)) 80%, var(--text));
     font-size: var(--font-sm);
     font-weight: 500;
     white-space: nowrap;

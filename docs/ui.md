@@ -4,6 +4,8 @@
 `frontend/src/app.css` (`:root`); компоненты — в `frontend/src/lib/components/ui/`.
 
 Правила переноса этого эталона на другие списки — в [`list-rollout.md`](list-rollout.md).
+Готовый эталон раздела «Заявки» (каталог + карточка + модалки) и чек-лист приёмки —
+в [`reference-requests.md`](reference-requests.md).
 
 ## Токены
 

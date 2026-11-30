@@ -92,7 +92,8 @@ CI (GitHub Actions) гоняет `php -l`, `svelte-check`, `vitest`, `vite build
 - Миграции — новый файл `api/db/migrations/NNN_*.sql`; применённые не редактировать (см. `docs/migrations.md`).
 - Секреты, `.env`, дампы — не коммитить. Данные клиента/демо живут в томах, в образ и репозиторий не попадают.
 - Коммиты — в стиле репозитория: `CRM7: <область> — <суть>` (русский).
-- UI — Ant Design: токены в `frontend/src/app.css`, иконки через `Icon.svelte` (см. `docs/ui.md`).
+- UI — Ant Design: токены в `frontend/src/app.css`, иконки через `Icon.svelte` (см. `docs/ui.md`);
+  при переделке страниц сначала читать эталон [`docs/reference-requests.md`](docs/reference-requests.md).
 - `k` — реальные данные клиента: сиды не запускать, изменения только адресно (см. `docs/data-import.md`).
 
 ## Грабли
@@ -122,6 +123,7 @@ CI (GitHub Actions) гоняет `php -l`, `svelte-check`, `vitest`, `vite build
 - [`docs/testing.md`](docs/testing.md) — тесты, e2e, дизайн-ревью.
 - [`docs/ui.md`](docs/ui.md) — дизайн-система (Ant), токены, компоненты.
 - [`docs/list-rollout.md`](docs/list-rollout.md) — правила раскатки эталонного CLI-LIST на другие списки: инвентаризация, обязательные компоненты, чек-лист приёмки.
+- [`docs/reference-requests.md`](docs/reference-requests.md) — эталон раздела «Заявки» (REQ-LIST + REQ-CARD + модалки): контракты, антипаттерны и чек-лист приёмки для следующих разделов.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — процесс, ветки, PR, правила.
 - [`docs/deploy.md`](docs/deploy.md), [`docs/images.md`](docs/images.md), [`docs/migrations.md`](docs/migrations.md).
 - [`docs/server.md`](docs/server.md) — сервер `172.30.173.240`: доступ, карта контейнеров, домены, сборка и релиз.
@@ -140,4 +142,4 @@ CI (GitHub Actions) гоняет `php -l`, `svelte-check`, `vitest`, `vite build
   сервера, версии стендов.
 - Дата последнего обновления — в конце файла.
 
-Обновлено: 2026-11-10
+Обновлено: 2026-11-30
