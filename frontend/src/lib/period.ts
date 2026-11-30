@@ -51,8 +51,8 @@ export function clampPeriod(from: string, to: string): { from: string; to: strin
   }
 
   const fallback = defaultPeriod();
-  const validFrom = /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : fallback.from;
-  const validTo = /^\d{4}-\d{2}-\d{2}$/.test(to) ? to : fallback.to;
+  const validFrom = from === '' || /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : fallback.from;
+  const validTo = to === '' || /^\d{4}-\d{2}-\d{2}$/.test(to) ? to : fallback.to;
 
   return clampDates(validFrom, validTo);
 }

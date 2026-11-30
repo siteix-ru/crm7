@@ -131,6 +131,7 @@
   let clientMenuStyle = $state('');
   let clientInputEl = $state<HTMLInputElement | null>(null);
   let clientTimer: ReturnType<typeof setTimeout> | undefined;
+  let clientSearchSeq = 0;
   let exportOpen = $state(false);
   let exporting = $state(false);
   let message = $state('');
@@ -298,15 +299,25 @@
   }
 
   async function searchFilterClients(query: string): Promise<void> {
+    const seq = ++clientSearchSeq;
     clientSearching = true;
 
     try {
       const data = await listClients(query, 1, 15);
+
+      if (seq !== clientSearchSeq) {
+        return;
+      }
+
       clientResults = data.items.filter((client) => client.active);
     } catch {
-      clientResults = [];
+      if (seq === clientSearchSeq) {
+        clientResults = [];
+      }
     } finally {
-      clientSearching = false;
+      if (seq === clientSearchSeq) {
+        clientSearching = false;
+      }
     }
   }
 
@@ -341,6 +352,7 @@
     clientQuery = '';
     clientResults = [];
     clientOpen = true;
+    clearTimeout(clientTimer);
     void searchFilterClients('');
   }
 
@@ -628,6 +640,8 @@
         return { ok: false, total: 0, stale: true };
       }
       error = cause instanceof ApiError ? cause.message : 'Не удалось загрузить заявки';
+      items = [];
+      total = 0;
       return { ok: false, total: 0, stale: false };
     } finally {
       if (seq === loadSeq) {
@@ -813,12 +827,14 @@
             count: activeFilterCount > 0 ? activeFilterCount : 0,
             onclick: openFilters
           },
-          {
-            id: 'drafts',
-            label: `Черновики заявок${draftCount > 0 ? ` (${draftCount})` : ''}`,
-            icon: 'requests',
-            onclick: () => void openDrafts()
-          },
+          ...(appSettings.salesEnabled && auth.can('requests.create')
+            ? [{
+                id: 'drafts',
+                label: `Черновики заявок${draftCount > 0 ? ` (${draftCount})` : ''}`,
+                icon: 'requests',
+                onclick: () => void openDrafts()
+              }]
+            : []),
           { id: 'sep-1', label: '', separator: true, onclick: () => {} },
           {
             id: 'export',
@@ -860,7 +876,12 @@
   {#if loading && items.length === 0}
     <ListSkeleton rows={6} />
   {:else if items.length === 0}
-    {#if activeFilterCount > 0}
+    {#if error}
+      <div class="empty">
+        <p class="empty-title">Не удалось загрузить заявки</p>
+        <Button variant="ghost" onclick={() => void load(false)}>Повторить</Button>
+      </div>
+    {:else if activeFilterCount > 0}
       <div class="empty">
         <p class="empty-title">Заявки не найдены</p>
         <p class="empty-hint">
@@ -879,10 +900,14 @@
       <EmptyState
         icon="requests"
         title="Заявок пока нет"
-        description="Создайте первую заявку — кнопкой ниже или из корзины на складе."
+        description={appSettings.salesEnabled
+          ? 'Создайте первую заявку — кнопкой ниже или из корзины на складе.'
+          : 'Как только заявки появятся, они будут показаны здесь.'}
       >
         {#snippet action()}
+          {#if appSettings.salesEnabled && auth.can('requests.create')}
           <Button onclick={() => router.navigate('/requests/new')}>Новая заявка</Button>
+        {/if}
         {/snippet}
       </EmptyState>
     {/if}
@@ -1526,7 +1551,7 @@
     border-radius: 999px;
     background: var(--bg);
     background: color-mix(in srgb, var(--status) 10%, var(--surface));
-    color: var(--status);
+    color: color-mix(in srgb, var(--status) 80%, var(--text));
     font-size: var(--font-xs);
     font-weight: 600;
     line-height: 1.6;
@@ -1539,6 +1564,11 @@
     height: 7px;
     border-radius: 50%;
     background: currentColor;
+  }
+
+  :global(:root[data-theme='dark']) .status-chip {
+    color: color-mix(in srgb, var(--status) 55%, var(--text));
+    background: color-mix(in srgb, var(--status) 18%, var(--surface));
   }
 
   .status-chip-text {

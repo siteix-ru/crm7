@@ -43,7 +43,12 @@ describe('period helpers', () => {
   it('replaces invalid input with the default period', () => {
     const period = clampPeriod('', 'not-a-date');
 
-    expect(period).toEqual(defaultPeriod());
+    expect(period).toEqual({ from: '', to: defaultPeriod().to });
+  });
+
+  it('keeps an empty bound in clampPeriod', () => {
+    expect(clampPeriod('', daysAgoIso(3))).toEqual({ from: '', to: daysAgoIso(3) });
+    expect(clampPeriod(daysAgoIso(3), '')).toEqual({ from: daysAgoIso(3), to: '' });
   });
 
   it('keeps empty dates empty (no filter)', () => {
