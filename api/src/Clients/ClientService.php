@@ -47,6 +47,7 @@ final class ClientService
             'phone' => (string) ($row['phone'] ?? ''),
             'company' => (string) ($row['company'] ?? ''),
             'inn' => (string) ($row['inn'] ?? ''),
+            'client_type' => ClientTypes::normalize((string) ($row['client_type'] ?? '')),
             'position' => (string) ($row['position'] ?? ''),
             'city' => (string) ($row['city'] ?? ''),
             'address' => (string) ($row['address'] ?? ''),
@@ -169,7 +170,8 @@ final class ClientService
 
         $name = trim((string) ($input['name'] ?? ''));
         $company = trim((string) ($input['company'] ?? ''));
-        $inn = preg_replace('/\s+/', '', (string) ($input['inn'] ?? '')) ?? '';
+        $inn = preg_replace('/\D+/', '', (string) ($input['inn'] ?? '')) ?? '';
+        $clientType = ClientTypes::normalize((string) ($input['client_type'] ?? ($client['CLIENT_TYPE'] ?? '')));
         $position = trim((string) ($input['position'] ?? ''));
         $city = mb_substr(trim((string) ($input['city'] ?? '')), 0, 128);
         $address = mb_substr(trim((string) ($input['address'] ?? '')), 0, 255);
@@ -184,8 +186,10 @@ final class ClientService
             throw new HttpException(422, 'validation_error', 'Некорректный e-mail');
         }
 
-        if ($inn !== '' && !preg_match('/^\d{10}(\d{2})?$/', $inn)) {
-            throw new HttpException(422, 'validation_error', 'ИНН — 10 или 12 цифр');
+        $typeError = ClientTypes::validate($clientType, $name, $company, $inn);
+
+        if ($typeError !== null) {
+            throw new HttpException(422, 'validation_error', $typeError);
         }
 
         if ($email !== '') {
@@ -208,6 +212,7 @@ final class ClientService
             'Имя' => (string) ($client['FULL_NAME'] ?? ''),
             'Компания' => (string) ($client['COMPANY'] ?? ''),
             'ИНН' => (string) ($client['INN'] ?? ''),
+            'Тип клиента' => ClientTypes::title(ClientTypes::normalize((string) ($client['CLIENT_TYPE'] ?? ''))),
             'Должность' => (string) ($client['DOLGNOST'] ?? ''),
             'Город' => (string) ($client['CITY'] ?? ''),
             'Адрес' => (string) ($client['ADDRESS'] ?? ''),
@@ -218,6 +223,7 @@ final class ClientService
             'Имя' => mb_substr($name, 0, 255),
             'Компания' => mb_substr($company, 0, 255),
             'ИНН' => mb_substr($inn, 0, 12),
+            'Тип клиента' => ClientTypes::title($clientType),
             'Должность' => mb_substr($position, 0, 255),
             'Город' => $city,
             'Адрес' => $address,
@@ -229,6 +235,7 @@ final class ClientService
             'name' => $after['Имя'],
             'company' => $after['Компания'],
             'inn' => $after['ИНН'],
+            'client_type' => $clientType,
             'position' => $after['Должность'],
             'city' => $after['Город'],
             'address' => $after['Адрес'],
@@ -378,6 +385,7 @@ final class ClientService
                 'phone' => (string) ($client['PHONE'] ?? ''),
                 'company' => (string) ($client['COMPANY'] ?? ''),
                 'inn' => (string) ($client['INN'] ?? ''),
+                'client_type' => ClientTypes::normalize((string) ($client['CLIENT_TYPE'] ?? '')),
                 'position' => (string) ($client['DOLGNOST'] ?? ''),
                 'city' => (string) ($client['CITY'] ?? ''),
                 'address' => (string) ($client['ADDRESS'] ?? ''),

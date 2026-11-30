@@ -21,6 +21,7 @@
     updateClientContacts,
     uploadClientAvatar
   } from '../lib/api/clients';
+  import type { ClientContactsPayload } from '../lib/api/clients';
   import { startThread } from '../lib/api/chat';
   import { listDrafts, type RequestDraftSummary } from '../lib/api/drafts';
   import { listPriceTypes, setUserPriceTypes } from '../lib/api/prices';
@@ -42,10 +43,10 @@
   import { formatDate, formatDateTime, formatRelative } from '../lib/format';
   import { tooltip } from '../lib/actions/tooltip';
   import Button from '../lib/components/ui/Button.svelte';
-  import HelpTip from '../lib/components/ui/HelpTip.svelte';
+  import Input from '../lib/components/ui/Input.svelte';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
-  import { tablist } from '../lib/a11y/tablist';
-  import { swipeTabs } from '../lib/a11y/swipe';
   import Modal from '../lib/components/ui/Modal.svelte';
   import MultiSelect from '../lib/components/ui/MultiSelect.svelte';
   import Pager from '../lib/components/ui/Pager.svelte';
@@ -58,6 +59,7 @@
   import { avatars } from '../lib/stores/avatar.svelte';
   import { router } from '../lib/router.svelte';
   import { normalizeReturnTo, withReturnTo } from '../lib/navigation-context';
+  import { CLIENT_TYPES, clientType, clientTypeFields, clientTypeLabel } from '../lib/client-types';
 
   const backHref = $derived(
     normalizeReturnTo(router.current.query.get('returnTo'), null, router.current.path) ?? '/clients'
@@ -70,6 +72,8 @@
   let { id }: Props = $props();
 
   let card = $state<ClientCard | null>(null);
+  let photoOpen = $state(false);
+  let photoDeleteConfirmOpen = $state(false);
   let loading = $state(true);
   let error = $state('');
   let actionError = $state('');
@@ -78,7 +82,7 @@
   let avatarBusy = $state(false);
   let avatarInput: HTMLInputElement | null = $state(null);
   let chatBusy = $state(false);
-  type TabId = 'requests' | 'account';
+  type TabId = 'requests' | 'drafts' | 'interests' | 'account' | 'access' | 'manager' | 'history';
   type ActionKind = 'approve' | 'decline' | 'block' | 'unblock';
   type ContactField =
     | 'name'
@@ -168,6 +172,8 @@
     }
   ];
 
+  const currentClientType = $derived(clientType(card?.client.client_type));
+  const fieldRules = $derived(clientTypeFields(currentClientType));
   const contactGroups: ReadonlyArray<{ title: string; fields: ReadonlyArray<ContactFieldMeta> }> = [
     {
       title: 'Контактное лицо',
@@ -182,10 +188,19 @@
       fields: contactFields.filter((field) => field.key === 'city' || field.key === 'address')
     },
     {
-      title: 'Контакты',
+      title: 'Телефон и e-mail',
       fields: contactFields.filter((field) => field.key === 'phone' || field.key === 'email')
     }
   ];
+
+  const profileGroups = $derived(
+    contactGroups
+      .map((group) => ({
+        ...group,
+        fields: group.fields.filter((field) => fieldRules[field.key]?.show !== false)
+      }))
+      .filter((group) => group.fields.length > 0)
+  );
 
   let priceTypes = $state<PriceType[]>([]);
   let priceTypesLoading = $state(false);
@@ -194,7 +209,26 @@
   let priceTypesDraft = $state<string[]>([]);
   let priceTypesError = $state('');
   const tabFromUrl = router.current.query.get('tab');
-  let tab = $state<TabId>(tabFromUrl === 'account' || tabFromUrl === 'requests' ? tabFromUrl : 'requests');
+  let tab = $state<TabId>(
+    tabFromUrl === 'account' || tabFromUrl === 'requests' || tabFromUrl === 'access'
+      || tabFromUrl === 'manager' || tabFromUrl === 'history'
+      || tabFromUrl === 'drafts' || tabFromUrl === 'interests'
+      ? tabFromUrl
+      : 'account'
+  );
+
+  type CardMenuItem = {
+    id: string;
+    label: string;
+    icon?: string;
+    radio?: boolean;
+    checked?: boolean;
+    count?: number;
+    separator?: boolean;
+    dialog?: boolean;
+    disabled?: boolean;
+    onclick: () => void;
+  };
 
   function syncTabUrl(next: TabId): void {
     const params = new URLSearchParams(router.current.query.toString());
@@ -241,11 +275,22 @@
     return () => clearInterval(timer);
   });
 
-  let contactEditField = $state<ContactField | ''>('');
-  let contactEditValue = $state('');
-  let contactEditBusy = $state(false);
-  const activeContactField = $derived(
-    contactFields.find((field) => field.key === contactEditField) ?? null
+  let profileEditOpen = $state(false);
+  let profileBusy = $state(false);
+  let profileDraft = $state<Record<ContactField, string> & { client_type: string }>({
+    name: '', position: '', company: '', inn: '', city: '', address: '', phone: '', email: '',
+    client_type: 'individual'
+  });
+  let profileErrors = $state<Record<string, string>>({});
+  const modalClientType = $derived(clientType(profileDraft.client_type));
+  const modalRules = $derived(clientTypeFields(modalClientType));
+  const modalGroups = $derived(
+    contactGroups
+      .map((group) => ({
+        ...group,
+        fields: group.fields.filter((field) => modalRules[field.key]?.show !== false)
+      }))
+      .filter((group) => group.fields.length > 0)
   );
   let loginOpen = $state(false);
   let loginBusy = $state(false);
@@ -257,6 +302,10 @@
   let convertError = $state('');
   let convertSaving = $state(false);
   let managerOpen = $state(false);
+  let statusEditOpen = $state(false);
+  let statusDraft = $state<'active' | 'blocked'>('active');
+  let statusComment = $state('');
+  let statusBusy = $state(false);
   let managerBusy = $state(false);
   let managers = $state<ManagerItem[]>([]);
   let interests = $state<ClientInterest[]>([]);
@@ -369,19 +418,18 @@
         || (pricesEnabled && auth.can('prices.assign')))
     )
   );
-  const cardSwipe = {
-    prev: () => {
-      if (tab === 'account') {
-        showTab('requests');
-      }
-    },
-    next: () => {
-      if (tab === 'requests' && canOpenAccount) {
-        showTab('account');
-      }
-    }
-  };
-
+  const canOpenAccess = $derived(
+    Boolean(
+      card
+      && (card.can.access
+        || card.can.reset_password
+        || card.can.assign
+        || card.can.claim
+        || canConfirm
+        || canConvertToStaff
+        || (pricesEnabled && auth.can('prices.assign')))
+    )
+  );
   const canEditContacts = $derived(
     card
       ? card.client.reg_state === 'pending'
@@ -389,6 +437,15 @@
         : card.can.access
       : false
   );
+  const canOpenProfile = $derived(Boolean(card && (canEditContacts || canOpenAccount)));
+  const canOpenManager = $derived(
+    Boolean(card && (card.manager || card.can.assign || card.can.claim))
+  );
+  const canOpenHistory = $derived(Boolean(card && canOpenAccount));
+  const canOpenDrafts = $derived(
+    Boolean(card && appSettings.salesEnabled && auth.can('requests.create'))
+  );
+  const canOpenInterests = $derived(Boolean(card && canOpenAccount));
   const avatarUrl = $derived(avatars.url(id));
   const canEditAvatar = $derived(card?.can.access === true && !appSettings.demoMode);
   const canOpenChat = $derived(
@@ -413,23 +470,6 @@
     }))
   );
   const displayName = $derived(card?.client.name || card?.client.company || `Клиент #${id}`);
-  const accessHelp = $derived.by(() => {
-    if (!card) {
-      return '';
-    }
-
-    const base = card.client.active
-      ? 'Клиент может входить в кабинет. Блокировка завершит его сеансы.'
-      : 'Доступ к кабинету заблокирован.';
-
-    return card.client.email && appSettings.mailConfigured
-      ? `${base} При блокировке или разблокировке клиенту придёт письмо на ${card.client.email}.`
-      : base;
-  });
-  const pricesHelp =
-    'Отмеченные типы цен определяют, какие цены доступны клиенту. При оформлении заявки применяется минимальная цена среди отмеченных типов.';
-  const managerHelp =
-    'За клиентом закрепляется менеджер, который ведёт его заявки. Можно закрепить или сменить менеджера, а также открепить клиента от менеджера.';
   const accountHistory = $derived(
     card
       ? [...card.history].sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
@@ -521,7 +561,11 @@
   };
 
   onMount(() => {
-    void load();
+    void load().then(() => {
+      if (tab === 'access' && canOpenAccess) {
+        void loadPriceTypes();
+      }
+    });
     void avatars.load(id);
     void loadInterests();
     void loadInterestPreview();
@@ -531,10 +575,238 @@
   });
 
   $effect(() => {
-    if (tab === 'account' && !canOpenAccount) {
-      tab = 'requests';
+    if (!card) {
+      return;
     }
+
+    if (tab === 'account' && !canOpenProfile) {
+      tab = 'requests';
+      syncTabUrl('requests');
+      return;
+    }
+
+    if (tab === 'access' && !canOpenAccess) {
+      tab = 'requests';
+      syncTabUrl('requests');
+      return;
+    }
+
+    if (tab === 'manager' && !canOpenManager) {
+      tab = 'requests';
+      syncTabUrl('requests');
+      return;
+    }
+
+    if (tab === 'history' && !canOpenHistory) {
+      tab = 'requests';
+      syncTabUrl('requests');
+      return;
+    }
+
+    if (tab === 'drafts' && !canOpenDrafts) {
+      tab = 'requests';
+      syncTabUrl('requests');
+      return;
+    }
+
+    if (tab === 'interests' && !canOpenInterests) {
+      tab = 'requests';
+      syncTabUrl('requests');
+      return;
+    }
+
+    const fromUrl = router.current.query.get('tab');
+
+    if (
+      !card
+      || (fromUrl !== 'account' && fromUrl !== 'requests'
+        && fromUrl !== 'access' && fromUrl !== 'manager' && fromUrl !== 'history'
+        && fromUrl !== 'drafts' && fromUrl !== 'interests')
+      || fromUrl === tab
+    ) {
+      return;
+    }
+
+    void showTab(fromUrl);
   });
+
+  const cardMenuItems = $derived.by((): CardMenuItem[] => {
+    const noop = (): void => {};
+    const items: CardMenuItem[] = [
+      { id: 'back', label: 'Назад к списку', icon: 'arrow-left', onclick: () => router.navigate(backHref) },
+      { id: 'sep-nav', label: '', separator: true, onclick: noop }
+    ];
+
+    if (!card) {
+      return items;
+    }
+
+    const client = card;
+
+    if (canOpenProfile) {
+      items.push({
+        id: 'tab-account',
+        label: 'Профиль',
+        icon: 'staff',
+        radio: true,
+        checked: tab === 'account',
+        onclick: () => showTab('account')
+      });
+    }
+
+    items.push({
+      id: 'tab-requests',
+      label: 'Заявки',
+      icon: 'requests',
+      radio: true,
+      checked: tab === 'requests',
+      count: client.stats.open > 0 ? client.stats.open : undefined,
+      onclick: () => showTab('requests')
+    });
+
+    if (canOpenAccess) {
+      items.push({
+        id: 'tab-access',
+        label: 'Доступ и безопасность',
+        icon: 'key',
+        radio: true,
+        checked: tab === 'access',
+        onclick: () => showTab('access')
+      });
+    }
+
+    if (canOpenManager) {
+      items.push({
+        id: 'tab-manager',
+        label: 'Ответственный менеджер',
+        icon: 'user',
+        radio: true,
+        checked: tab === 'manager',
+        onclick: () => showTab('manager')
+      });
+    }
+
+    if (canOpenDrafts) {
+      items.push({
+        id: 'tab-drafts',
+        label: 'Черновики заявок',
+        icon: 'requests',
+        radio: true,
+        checked: tab === 'drafts',
+        count: clientDrafts.length > 0 ? clientDrafts.length : undefined,
+        onclick: () => showTab('drafts')
+      });
+    }
+
+    if (canOpenInterests) {
+      items.push({
+        id: 'tab-interests',
+        label: 'Интересы к товарам',
+        icon: 'stocks',
+        radio: true,
+        checked: tab === 'interests',
+        onclick: () => showTab('interests')
+      });
+    }
+
+    if (canOpenHistory) {
+      items.push({
+        id: 'tab-history',
+        label: 'История изменений',
+        icon: 'history',
+        radio: true,
+        checked: tab === 'history',
+        onclick: () => showTab('history')
+      });
+    }
+
+    items.push({ id: 'sep-actions', label: '', separator: true, onclick: noop });
+
+    if (canEditContacts) {
+      items.push({
+        id: 'edit-profile',
+        label: 'Изменить профиль',
+        icon: 'edit',
+        dialog: true,
+        onclick: openProfileEdit
+      });
+    }
+
+    if (client.can.assign) {
+      items.push({
+        id: 'edit-manager',
+        label: 'Изменить менеджера',
+        icon: 'user',
+        dialog: true,
+        onclick: openAssign
+      });
+    }
+
+    items.push({
+      id: 'edit-status',
+      label: 'Изменить статус',
+      icon: 'check-circle',
+      dialog: true,
+      disabled: appSettings.demoMode || !client.can.access,
+      onclick: openStatusEdit
+    });
+
+    if (appSettings.salesEnabled && auth.can('requests.create')) {
+      items.push({ id: 'create-request', label: 'Создать заявку', icon: 'plus', onclick: startClientRequest });
+    }
+
+    if (canOpenChat) {
+      items.push({ id: 'chat', label: 'Открыть чат', icon: 'chat', disabled: chatBusy, onclick: () => void openClientChat() });
+    }
+
+    if (client.can.claim) {
+      items.push({ id: 'claim', label: 'Взять себе', icon: 'user', disabled: busy, onclick: () => void claimSelf() });
+    }
+
+    if (canConfirm && client.client.reg_state === 'pending') {
+      items.push({ id: 'approve', label: 'Подтвердить регистрацию', icon: 'check-circle', disabled: busy, onclick: () => openAction('approve') });
+      items.push({ id: 'decline', label: 'Отклонить регистрацию', icon: 'close-circle', disabled: busy, onclick: () => openAction('decline') });
+    }
+
+    if (canConvertToStaff) {
+      items.push({ id: 'convert', label: 'Сделать сотрудником', icon: 'staff', dialog: true, disabled: busy, onclick: () => void openConvert() });
+    }
+
+    if (client.can.reset_password && client.client.reg_state === 'active' && !appSettings.demoMode) {
+      items.push({ id: 'password', label: 'Сбросить пароль', icon: 'key', dialog: true, disabled: busy, onclick: () => { actionError = ''; passwordConfirmOpen = true; } });
+    }
+
+    if (client.can.revoke_sessions) {
+      items.push({ id: 'sessions', label: 'Завершить все сессии', icon: 'logout', dialog: true, disabled: busy, onclick: () => { actionError = ''; sessionsConfirmOpen = true; } });
+    }
+
+    return items;
+  });
+
+  const currentTabItem = $derived(cardMenuItems.find((item) => item.radio === true && item.checked === true));
+  const currentTabLabel = $derived(currentTabItem?.label ?? 'Профиль');
+  const currentTabIcon = $derived(currentTabItem?.icon ?? 'staff');
+  const currentTabCount = $derived(currentTabItem?.count);
+
+  function anyModalOpen(): boolean {
+    return photoOpen
+      || photoDeleteConfirmOpen
+      || priceTypesOpen
+      || actionKind !== null
+      || passwordConfirmOpen
+      || sessionsConfirmOpen
+      || passwordResult !== null
+      || loginOpen
+      || convertOpen
+      || managerOpen
+      || statusEditOpen
+      || interestsFiltersOpen
+      || interestsSortOpen
+      || interestsOpen
+      || requestsFiltersOpen
+      || requestsSortOpen
+      || profileEditOpen;
+  }
 
   async function loadStatuses(): Promise<void> {
     try {
@@ -657,7 +929,7 @@
 
     try {
       const thread = await startThread(card.client.id);
-      router.navigate(`/chat?thread=${thread.id}`);
+      router.navigate(withReturnTo(`/chat?thread=${thread.id}`, cardReturnFrom));
     } catch (cause) {
       actionError = cause instanceof ApiError ? cause.message : 'Не удалось открыть чат';
     } finally {
@@ -670,14 +942,12 @@
       return;
     }
 
-    router.navigate(`/requests/new?client=${card.client.id}`);
+    router.navigate(withReturnTo(`/requests/new?client=${card.client.id}`, cardReturnFrom));
   }
 
   async function removeClientAvatar(): Promise<void> {
-    if (!confirm('Удалить фото клиента?')) {
-      return;
-    }
-
+    photoDeleteConfirmOpen = false;
+    photoOpen = false;
     avatarBusy = true;
     actionError = '';
     actionNotice = '';
@@ -811,15 +1081,39 @@
   }
 
   function showTab(next: TabId): void {
-    if (next === 'account' && !canOpenAccount) {
+    if (next === 'account' && !canOpenProfile) {
+      return;
+    }
+
+    if (next === 'access' && !canOpenAccess) {
+      return;
+    }
+
+    if (next === 'manager' && !canOpenManager) {
+      return;
+    }
+
+    if (next === 'history' && !canOpenHistory) {
+      return;
+    }
+
+    if (next === 'drafts' && !canOpenDrafts) {
+      return;
+    }
+
+    if (next === 'interests' && !canOpenInterests) {
       return;
     }
 
     tab = next;
     syncTabUrl(next);
 
-    if (next === 'account') {
+    if (next === 'access') {
       void loadPriceTypes();
+    }
+
+    if (next === 'interests') {
+      void loadInterests();
     }
   }
 
@@ -1053,80 +1347,174 @@
     }
   }
 
-  function startContactEdit(field: ContactField): void {
-    if (!card || contactEditBusy) {
+  function openProfileEdit(): void {
+    if (!card || !canEditContacts) {
       return;
     }
 
-    contactEditField = field;
-    contactEditValue = card.client[field] ?? '';
+    profileDraft = {
+      name: card.client.name ?? '',
+      position: card.client.position ?? '',
+      company: card.client.company ?? '',
+      inn: card.client.inn ?? '',
+      city: card.client.city ?? '',
+      address: card.client.address ?? '',
+      phone: card.client.phone ?? '',
+      email: card.client.email ?? '',
+      client_type: clientType(card.client.client_type)
+    };
+    profileErrors = {};
     actionError = '';
     actionNotice = '';
+    profileEditOpen = true;
   }
 
-  function cancelContactEdit(): void {
-    if (contactEditBusy) {
-      return;
+  function profileHint(key: ContactField): boolean {
+    return key === 'inn' || key === 'phone' || key === 'email' || key === 'address';
+  }
+
+  function validateProfileField(
+    key: ContactField,
+    source: Record<ContactField, string> & { client_type: string }
+  ): string {
+    const value = (source[key] ?? '').trim();
+    const type = clientType(source.client_type);
+    const rules = clientTypeFields(type);
+
+    if (rules[key]?.required && value === '') {
+      return `Заполните поле «${rules[key]?.label ?? key}»`;
     }
 
-    contactEditField = '';
-    contactEditValue = '';
-  }
-
-  function validateContactValue(field: ContactField, value: string): string {
-    if (field === 'name' && value.length < 2) {
+    if (key === 'name' && value.length < 2) {
       return 'Укажите имя — минимум 2 символа';
     }
 
-    if (field === 'email' && value !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+    if (key === 'email' && value !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
       return 'Некорректный e-mail';
     }
 
-    if (field === 'inn' && value !== '' && !/^\d{10}(\d{2})?$/.test(value)) {
-      return 'ИНН — 10 или 12 цифр';
+    if (key === 'inn' && value !== '') {
+      const digits = value.replace(/\D/g, '');
+      const expected = type === 'legal' ? 10 : type === 'individual' ? null : 12;
+
+      if (expected === null && !/^\d{10}(\d{2})?$/.test(digits)) {
+        return 'ИНН — 10 или 12 цифр';
+      }
+
+      if (expected !== null && digits.length !== expected) {
+        return `ИНН — ${expected} цифр`;
+      }
+    }
+
+    if (key === 'phone' && value !== '') {
+      const digits = value.replace(/\D/g, '');
+
+      if (digits.length < 10 || digits.length > 15) {
+        return 'Телефон — от 10 до 15 цифр';
+      }
     }
 
     return '';
   }
 
-  async function saveContactField(): Promise<void> {
-    if (!card || contactEditField === '' || contactEditBusy) {
-      return;
+  function profileAutocomplete(key: ContactField):
+    | 'name'
+    | 'organization'
+    | 'organization-title'
+    | 'off'
+    | 'address-level2'
+    | 'street-address'
+    | 'tel'
+    | 'email' {
+    switch (key) {
+      case 'name':
+        return 'name';
+      case 'company':
+        return 'organization';
+      case 'position':
+        return 'organization-title';
+      case 'city':
+        return 'address-level2';
+      case 'address':
+        return 'street-address';
+      case 'phone':
+        return 'tel';
+      case 'email':
+        return 'email';
+      default:
+        return 'off';
     }
+  }
 
-    const field = contactEditField;
-    const value = contactEditValue.trim();
-    const validationError = validateContactValue(field, value);
+  function profilePayload(): ClientContactsPayload {
+    const visible = (key: ContactField): boolean => modalRules[key]?.show !== false;
+    const value = (key: ContactField): string => (profileDraft[key] ?? '').trim();
 
-    if (validationError !== '') {
-      actionError = validationError;
-      return;
-    }
-
-    const data = {
-      name: card.client.name,
-      company: card.client.company,
-      inn: card.client.inn,
-      position: card.client.position,
-      city: card.client.city,
-      address: card.client.address,
-      phone: card.client.phone,
-      email: card.client.email
+    return {
+      name: value('name'),
+      client_type: modalClientType,
+      company: visible('company') ? value('company') : '',
+      inn: visible('inn') ? value('inn').replace(/\D/g, '') : '',
+      position: visible('position') ? value('position') : '',
+      city: value('city'),
+      address: value('address'),
+      phone: value('phone'),
+      email: value('email')
     };
-    data[field] = value;
-    contactEditBusy = true;
+  }
+
+  function validateProfileDraft(): boolean {
+    const errors: Record<string, string> = {};
+    const visibleFields = contactFields.filter((field) => modalRules[field.key]?.show !== false);
+
+    for (const field of visibleFields) {
+      const error = validateProfileField(field.key, profileDraft);
+
+      if (error !== '') {
+        errors[field.key] = error;
+      }
+    }
+
+    profileErrors = errors;
+    return Object.keys(errors).length === 0;
+  }
+
+  function submitProfile(event: SubmitEvent): void {
+    event.preventDefault();
+    void saveProfile();
+  }
+
+  async function saveProfile(): Promise<void> {
+    if (!card || profileBusy) {
+      return;
+    }
+
+    if (!validateProfileDraft()) {
+      const first = Object.keys(profileErrors)[0] as ContactField | undefined;
+
+      if (first) {
+        const label = modalRules[first]?.label
+          ?? contactFields.find((field) => field.key === first)?.label
+          ?? first;
+        actionError = `Проверьте поле: ${label}`;
+        requestAnimationFrame(() => document.getElementById(`profile-${first}`)?.focus());
+      }
+
+      return;
+    }
+
+    profileBusy = true;
     actionError = '';
 
     try {
-      await updateClientContacts(id, data);
-      contactEditField = '';
-      contactEditValue = '';
-      actionNotice = 'Контакты сохранены';
+      await updateClientContacts(id, profilePayload());
+      profileEditOpen = false;
+      actionNotice = 'Профиль обновлён';
       await load(true);
     } catch (cause) {
-      actionError = cause instanceof ApiError ? cause.message : 'Не удалось сохранить контакты';
+      actionError = cause instanceof ApiError ? cause.message : 'Не удалось сохранить профиль';
     } finally {
-      contactEditBusy = false;
+      profileBusy = false;
     }
   }
 
@@ -1177,8 +1565,18 @@
     }
   }
 
-  function openPriceTypes(): void {
-    if (!card || priceBusy || priceTypes.length === 0) {
+  async function openPriceTypes(): Promise<void> {
+    if (!card || priceBusy) {
+      return;
+    }
+
+    if (priceTypes.length === 0) {
+      await loadPriceTypes();
+    }
+
+    if (priceTypes.length === 0) {
+      priceTypesError = 'Типы цен не настроены';
+      priceTypesOpen = true;
       return;
     }
 
@@ -1240,6 +1638,52 @@
       managers = (await listManagers()).items;
     } catch {
       managers = [];
+    }
+  }
+
+  function openStatusEdit(): void {
+    if (!card) {
+      return;
+    }
+
+    statusDraft = card.client.active ? 'active' : 'blocked';
+    statusComment = '';
+    actionError = '';
+    actionNotice = '';
+    statusEditOpen = true;
+  }
+
+  async function saveStatus(): Promise<void> {
+    if (!card || statusBusy) {
+      return;
+    }
+
+    const nextActive = statusDraft === 'active';
+
+    if (nextActive === card.client.active) {
+      actionError = '';
+      statusEditOpen = false;
+      actionNotice = 'Изменений нет';
+      return;
+    }
+
+    statusBusy = true;
+    actionError = '';
+
+    try {
+      if (statusDraft === 'blocked') {
+        const result = await runAction(() => blockClient(id, statusComment.trim()), 'Клиент заблокирован');
+        reportAccessEmail(result, 'Клиент заблокирован');
+      } else {
+        const result = await runAction(() => unblockClient(id, statusComment.trim()), 'Клиент активирован');
+        reportAccessEmail(result, 'Клиент активирован');
+      }
+
+      if (actionError === '') {
+        statusEditOpen = false;
+      }
+    } finally {
+      statusBusy = false;
     }
   }
 
@@ -1340,7 +1784,7 @@
   {/if}
 
   {#if actionError}
-    <div class="alert" role="alert">
+    <div class="alert" role={anyModalOpen() ? undefined : 'alert'}>
       <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
       <span class="notify-text">{actionError}</span>
       <button
@@ -1354,7 +1798,7 @@
     </div>
   {/if}
   {#if actionNotice}
-    <div class="notice">
+    <div class="notice" role="status">
       <span class="notice-icon"><Icon name="check-circle" size={16} /></span>
       <span class="notify-text">{actionNotice}</span>
       <button
@@ -1376,146 +1820,55 @@
       <span>{error}</span>
     </div>
   {:else if card}
-    <div class="hero">
-      <a class="back" href={`#${backHref}`} title="К списку клиентов" aria-label="К списку клиентов">
-        <Icon name="arrow-left" size={16} />
-      </a>
-      {#if canEditAvatar}
-        <div class="avatar-edit">
+    <PageToolbar actionsLabel="Разделы и действия клиента">
+      {#snippet leading()}
+        {#if canEditAvatar}
           <button
             type="button"
-            class="avatar avatar-btn"
+            class="toolbar-avatar"
             title={avatarUrl ? 'Заменить фото клиента' : 'Добавить фото клиента'}
             aria-label={avatarUrl ? 'Заменить фото клиента' : 'Добавить фото клиента'}
-            aria-busy={avatarBusy}
-            disabled={avatarBusy}
-            onclick={() => avatarInput?.click()}
+            onclick={() => (photoOpen = true)}
           >
+            <span class="avatar">
+              {#if avatarUrl}
+                <img src={avatarUrl} alt="" />
+              {:else}
+                {initials(displayName)}
+              {/if}
+            </span>
+          </button>
+        {:else}
+          <span class="avatar" aria-hidden="true">
             {#if avatarUrl}
               <img src={avatarUrl} alt="" />
             {:else}
               {initials(displayName)}
             {/if}
-            <span class="avatar-overlay">
-              {#if avatarBusy}
-                <Spinner size={16} />
-              {:else}
-                <Icon name="camera" size={16} />
-              {/if}
-            </span>
-          </button>
-          {#if avatarUrl}
-            <button
-              type="button"
-              class="avatar-remove"
-              title="Удалить фото клиента"
-              aria-label="Удалить фото клиента"
-              disabled={avatarBusy}
-              onclick={() => void removeClientAvatar()}
-            >
-              <Icon name="close" size={12} />
-            </button>
-          {/if}
-          <input
-            bind:this={avatarInput}
-            class="avatar-input"
-            type="file"
-            accept=".jpg,.jpeg,.png,.webp"
-            onchange={onAvatarSelected}
-            disabled={avatarBusy}
-          />
-        </div>
-      {:else}
-        <span class="avatar" aria-hidden="true">
-          {#if avatarUrl}
-            <img src={avatarUrl} alt="" />
-          {:else}
-            {initials(displayName)}
-          {/if}
-        </span>
-      {/if}
-
-      <div class="hero-main">
-        <h1>{displayName}</h1>
-        <span class="hero-role">Клиент</span>
-      </div>
-
-      <div class="head-right">
-        <div class="hero-status">
-          <span class="state" class:on={card.client.reg_state === 'active' && card.client.active}>
-            {#if card.client.reg_state === 'active' && !card.client.active}
-              заблокирован
-            {:else}
-              {stateTitles[card.client.reg_state] ?? card.client.reg_state}
-            {/if}
           </span>
-        </div>
-
-        <div class="hero-actions">
-          {#if appSettings.salesEnabled && auth.can('requests.create')}
-            <button
-              type="button"
-              class="hero-tab"
-              title="Создать заявку для клиента"
-              aria-label="Создать заявку для клиента"
-              onclick={startClientRequest}
-            >
-              <Icon name="file-plus" size={18} />
-            </button>
-          {/if}
-
-          <div class="hero-tabs" role="tablist" use:tablist aria-label="Разделы клиента">
-            <button
-              type="button"
-              class="hero-tab"
-              class:active={tab === 'requests'}
-              role="tab"
-              aria-selected={tab === 'requests'}
-              title={card.stats.open > 0 ? `Заявки, открытых: ${card.stats.open}` : 'Заявки'}
-              aria-label={card.stats.open > 0 ? `Заявки, открытых: ${card.stats.open}` : 'Заявки'}
-              onclick={() => showTab('requests')}
-            >
-              <Icon name="requests" size={18} />
-              {#if card.stats.open > 0}
-                <span class="tab-count">{card.stats.open > 99 ? '99+' : card.stats.open}</span>
-              {/if}
-            </button>
-            {#if canOpenAccount}
-              <button
-                type="button"
-                class="hero-tab"
-                class:active={tab === 'account'}
-                role="tab"
-                aria-selected={tab === 'account'}
-                title="Профиль"
-                aria-label="Профиль"
-                onclick={() => showTab('account')}
-              >
-                <Icon name="staff" size={18} />
-              </button>
-            {/if}
-          </div>
-
-          {#if canOpenChat}
-            <button
-              type="button"
-              class="hero-tab"
-              title="Открыть чат с клиентом"
-              aria-label="Открыть чат с клиентом"
-              disabled={chatBusy}
-              onclick={() => void openClientChat()}
-            >
-              {#if chatBusy}
-                <Spinner size={16} />
-              {:else}
-                <Icon name="chat" size={18} />
-              {/if}
-            </button>
-          {/if}
-        </div>
-      </div>
-    </div>
-
+        {/if}
+      {/snippet}
+      {#snippet title()}
+        <span class="req-id" title={displayName}>{displayName}</span>
+      {/snippet}
+      {#snippet meta()}
+        <span class="req-date">Клиент</span>
+        <span class="state">
+          {stateTitles[card?.client.reg_state ?? ''] ?? card?.client.reg_state}
+        </span>
+        <span class="state">{clientTypeLabel(currentClientType)}</span>
+      {/snippet}
+      {#snippet actions()}
+        <ToolbarMenu
+          label="Разделы и действия клиента"
+          items={cardMenuItems}
+          triggerLabel={currentTabLabel}
+          triggerIcon={currentTabIcon}
+          triggerCount={currentTabCount}
+          menuAlign="end"
+        />
+      {/snippet}
+    </PageToolbar>
     {#if card.transfer && card.transfer.status !== 'active'}
       <div class="transfer" class:incoming={card.transfer.incoming}>
         <div class="transfer-text">
@@ -1614,11 +1967,11 @@
     {/snippet}
 
     {#if tab === 'requests'}
-      <div class="requests-layout" use:swipeTabs={cardSwipe}>
+      <div class="requests-layout single">
         <div class="requests-main">
           <div class="card">
             <div class="card-head">
-              <h2>Заявки клиента</h2>
+              <h2>Заявки</h2>
             </div>
             <div class="block-toolbar">
               <div class="search">
@@ -1710,16 +2063,20 @@
             {/if}
           </div>
         </div>
+      </div>
+    {/if}
 
-        <div class="requests-side">
+    {#if tab === 'drafts' && canOpenDrafts}
+      <div class="account single">
+        <div class="account-main">
           {#if clientDrafts.length > 0}
             <div class="card">
               <div class="card-head">
-                <h2>Черновики</h2>
+                <h2>Черновики заявок</h2>
               </div>
               <div class="request-history drafts-list">
                 {#each clientDrafts as draft (draft.id)}
-                  <a class="history-row" href={`#/requests/new?draft=${draft.id}`}>
+                  <a class="history-row" href={`#${withReturnTo(`/requests/new?draft=${draft.id}`, cardReturnFrom)}`}>
                     <div class="history-top">
                       <span class="history-number">{draft.subject || 'Без темы'}</span>
                     </div>
@@ -1732,10 +2089,16 @@
               </div>
             </div>
           {/if}
+        </div>
+      </div>
+    {/if}
 
+    {#if tab === 'interests' && canOpenInterests}
+      <div class="account single">
+        <div class="account-main">
           <div class="card">
             <div class="card-head">
-              <h2>Целевой интерес к номенклатуре</h2>
+              <h2>Часто заказываемые товары</h2>
               {#if interestPreview.length > 0}
                 <button type="button" class="link-btn" onclick={() => (interestsOpen = true)}>
                   Все интересы →
@@ -1774,34 +2137,31 @@
       </div>
     {/if}
 
-    {#if tab === 'account' && canOpenAccount}
-      <div class="account" use:swipeTabs={cardSwipe}>
+    {#if tab === 'account' && canOpenProfile}
+      <div class="account single">
         <div class="account-main">
         <div class="card">
           <div class="card-head">
             <h2>Личные данные</h2>
           </div>
           <div class="field-groups">
-            {#each contactGroups as group (group.title)}
+            <div class="field-group">
+              <span class="field-group-title">Тип клиента</span>
+              <div class="rows">
+                <div class="row">
+                  <span class="row-label">Тип</span>
+                  <span class="row-value">{clientTypeLabel(currentClientType)}</span>
+                </div>
+              </div>
+            </div>
+            {#each profileGroups as group (group.title)}
               <div class="field-group">
                 <span class="field-group-title">{group.title}</span>
                 <div class="rows">
                   {#each group.fields as field (field.key)}
                     <div class="row">
-                      <span class="row-label">{field.label}</span>
+                      <span class="row-label">{fieldRules[field.key]?.label ?? field.label}</span>
                       <span class="row-value">{card.client[field.key] || '—'}</span>
-                      {#if canEditContacts}
-                        <button
-                          type="button"
-                          class="icon-btn"
-                          title={`Изменить: ${field.label}`}
-                          aria-label={`Изменить ${field.label}`}
-                          disabled={busy || contactEditBusy}
-                          onclick={() => startContactEdit(field.key)}
-                        >
-                          <Icon name="edit" size={16} />
-                        </button>
-                      {/if}
                     </div>
                   {/each}
                 </div>
@@ -1809,14 +2169,17 @@
             {/each}
           </div>
         </div>
+        </div>
+      </div>
+    {/if}
 
+    {#if tab === 'access' && canOpenAccess}
+      <div class="account single">
+        <div class="account-main">
         {#if card.can.access && card.client.reg_state === 'active'}
         <div class="card">
           <div class="card-head">
-            <h2>Доступ</h2>
-            <div class="card-head-tools">
-              <HelpTip text={accessHelp} />
-            </div>
+            <h2>Доступ к кабинету</h2>
           </div>
           <div class="rows">
             <div class="row">
@@ -1877,7 +2240,7 @@
 
         <div class="card">
           <div class="card-head">
-            <h2>Безопасность</h2>
+            <h2>Логин и пароль</h2>
           </div>
           <div class="rows">
             <div class="row">
@@ -1940,12 +2303,47 @@
         </div>
 
         <div class="account-side">
+          {#if canAssignPrices}
           <div class="card">
             <div class="card-head">
-              <h2>Менеджер</h2>
-              <div class="card-head-tools">
-                <HelpTip text={managerHelp} />
+              <h2>Доступные цены</h2>
+              {#if priceBusy}
+                <div class="card-head-tools"><Spinner size={16} /></div>
+              {/if}
+            </div>
+            {#if priceTypesLoading && priceTypes.length === 0}
+              <div class="price-loading"><Spinner size={18} /></div>
+            {:else if priceTypes.length === 0}
+              <p class="empty">Типы цен не настроены</p>
+            {:else}
+              <div class="price-types-row">
+                <span class="price-types-value">{assignedPriceTypeTitles || '—'}</span>
+                <button
+                  type="button"
+                  class="icon-btn"
+                  title="Изменить типы цен"
+                  aria-label="Изменить типы цен"
+                  disabled={priceBusy}
+                  onclick={openPriceTypes}
+                >
+                  <Icon name="edit" size={16} />
+                </button>
               </div>
+            {/if}
+          </div>
+          {/if}
+
+        </div>
+      </div>
+    {/if}
+
+    {#if tab === 'manager' && canOpenManager}
+      <div class="account single">
+        <div class="account-main">
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Ответственный менеджер</h2>
             </div>
             <div class="manager-row">
               {#if card.manager}
@@ -1988,42 +2386,16 @@
             {/if}
           </div>
 
-          {#if canAssignPrices}
-          <div class="card">
-            <div class="card-head">
-              <h2>Типы цен</h2>
-              <div class="card-head-tools">
-                {#if priceBusy}
-                  <Spinner size={16} />
-                {/if}
-                <HelpTip text={pricesHelp} />
-              </div>
-            </div>
-            {#if priceTypesLoading && priceTypes.length === 0}
-              <div class="price-loading"><Spinner size={18} /></div>
-            {:else if priceTypes.length === 0}
-              <p class="empty">Типы цен не настроены</p>
-            {:else}
-              <div class="price-types-row">
-                <span class="price-types-value">{assignedPriceTypeTitles || '—'}</span>
-                <button
-                  type="button"
-                  class="icon-btn"
-                  title="Изменить типы цен"
-                  aria-label="Изменить типы цен"
-                  disabled={priceBusy}
-                  onclick={openPriceTypes}
-                >
-                  <Icon name="edit" size={16} />
-                </button>
-              </div>
-            {/if}
-          </div>
-          {/if}
+        </div>
+      </div>
+    {/if}
 
+    {#if tab === 'history' && canOpenHistory}
+      <div class="account single">
+        <div class="account-main">
           <div class="card">
             <div class="card-head">
-              <h2>История профиля</h2>
+              <h2>История изменений</h2>
             </div>
             {#if accountHistory.length === 0}
               <p class="empty">Событий пока нет</p>
@@ -2100,6 +2472,57 @@
                 ? 'Заблокировать'
                 : 'Разблокировать'}
         </Button>
+      </div>
+    </Modal>
+
+    <Modal open={photoOpen} title="Фото клиента" announcement={actionError} onclose={() => (photoOpen = false)}>
+      <div class="form">
+        <div class="photo-preview">
+          {#if avatarUrl}
+            <img src={avatarUrl} alt={`Фото: ${displayName}`} />
+          {:else}
+            <Icon name="camera" size={30} />
+          {/if}
+        </div>
+        <input
+          bind:this={avatarInput}
+          class="avatar-input"
+          type="file"
+          accept=".jpg,.jpeg,.png,.webp"
+          onchange={(event) => void onAvatarSelected(event)}
+          disabled={avatarBusy}
+        />
+        <div class="modal-actions">
+          <Button
+            variant="danger"
+            disabled={avatarBusy || !avatarUrl}
+            onclick={() => (photoDeleteConfirmOpen = true)}
+          >
+            Удалить фото
+          </Button>
+          <Button disabled={avatarBusy} onclick={() => avatarInput?.click()}>
+            {avatarUrl ? 'Заменить фото' : 'Загрузить фото'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+
+    <Modal
+      open={photoDeleteConfirmOpen}
+      title="Удалить фото?"
+      announcement={actionError}
+      onclose={() => (photoDeleteConfirmOpen = false)}
+    >
+      <div class="form">
+        <p class="muted">Фото клиента будет удалено.</p>
+        <div class="modal-actions">
+          <Button variant="ghost" disabled={avatarBusy} onclick={() => (photoDeleteConfirmOpen = false)}>
+            Отмена
+          </Button>
+          <Button variant="danger" loading={avatarBusy} onclick={() => void removeClientAvatar()}>
+            Удалить
+          </Button>
+        </div>
       </div>
     </Modal>
 
@@ -2459,48 +2882,84 @@
     />
 
     <Modal
-      open={contactEditField !== ''}
-      title={activeContactField?.title ?? 'Изменить контакт'}
-      onclose={cancelContactEdit}
+      open={profileEditOpen}
+      title="Редактировать профиль"
+      size="lg"
+      announcement={actionError}
+      persistent={profileBusy}
+      closeButton={!profileBusy}
+      onclose={() => {
+        if (!profileBusy) {
+          profileEditOpen = false;
+        }
+      }}
     >
-      {#if activeContactField}
-        <div class="form">
-          <label class="edit-label">
-            <span>{activeContactField.label}</span>
-            <input
-              bind:value={contactEditValue}
-              type={activeContactField.type}
-              inputmode={activeContactField.inputmode}
-              maxlength={activeContactField.maxlength}
-              onkeydown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  void saveContactField();
-                }
-              }}
-            />
-          </label>
-        </div>
-        <p class="hint">{activeContactField.hint}</p>
-      {/if}
+      <form
+        class="form profile-form"
+        novalidate
+        aria-busy={profileBusy ? 'true' : undefined}
+        onsubmit={submitProfile}
+      >
+        {#if actionError}
+          <div class="alert profile-error" role="alert">
+            <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
+            <span class="notify-text">{actionError}</span>
+          </div>
+        {/if}
 
-      {#if actionError}
-        <div class="alert" role="alert">
-          <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
-          <span class="notify-text">{actionError}</span>
-        </div>
-      {/if}
+        <label class="field">
+          <span>Тип клиента</span>
+          <select
+            name="client_type"
+            bind:value={profileDraft.client_type}
+            disabled={profileBusy}
+            required
+            autocomplete="off"
+          >
+            {#each CLIENT_TYPES as option (option.value)}
+              <option value={option.value}>{option.label}</option>
+            {/each}
+          </select>
+        </label>
 
-      <div class="modal-actions">
-        <Button variant="ghost" disabled={contactEditBusy} onclick={cancelContactEdit}>Отмена</Button>
-        <Button
-          loading={contactEditBusy}
-          disabled={!activeContactField}
-          onclick={() => void saveContactField()}
-        >
-          Сохранить
-        </Button>
-      </div>
+        {#each modalGroups as group (group.title)}
+          <section class="profile-group" aria-labelledby={`profile-group-${group.title}`}>
+            <h3 class="profile-group-title" id={`profile-group-${group.title}`}>{group.title}</h3>
+            <div class="profile-fields">
+              {#each group.fields as field (field.key)}
+                <div class="profile-field" class:wide={field.key === 'name' || field.key === 'address'}>
+                  <Input
+                    id={`profile-${field.key}`}
+                    name={field.key}
+                    label={modalRules[field.key]?.label ?? field.label}
+                    type={field.type}
+                    inputmode={field.inputmode}
+                    maxlength={field.maxlength}
+                    autocomplete={profileAutocomplete(field.key)}
+                    required={modalRules[field.key]?.required === true}
+                    bind:value={profileDraft[field.key]}
+                    error={profileErrors[field.key] ?? ''}
+                    ariaDescribedby={profileHint(field.key) ? `profile-hint-${field.key}` : undefined}
+                    disabled={profileBusy}
+                  />
+                  {#if profileHint(field.key)}
+                    <span class="field-hint" id={`profile-hint-${field.key}`}>
+                      {modalRules[field.key]?.hint ?? field.hint}
+                    </span>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          </section>
+        {/each}
+
+        <div class="modal-actions">
+          <Button type="button" variant="ghost" disabled={profileBusy} onclick={() => (profileEditOpen = false)}>
+            Отмена
+          </Button>
+          <Button type="submit" loading={profileBusy}>Сохранить</Button>
+        </div>
+      </form>
     </Modal>
 
     <Modal open={priceTypesOpen} title="Типы цен" onclose={cancelPriceTypes}>
@@ -2573,6 +3032,54 @@
         >
           Сохранить
         </Button>
+      </div>
+    </Modal>
+
+    <Modal
+      open={statusEditOpen}
+      title="Изменить статус"
+      announcement={actionError}
+      onclose={() => (statusEditOpen = false)}
+    >
+      <div class="form">
+        {#if actionError}
+          <div class="alert">
+            <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
+            <span class="notify-text">{actionError}</span>
+          </div>
+        {/if}
+
+        <div class="field">
+          <span>Статус</span>
+          <div class="radio-list">
+            <label class="radio">
+              <input type="radio" bind:group={statusDraft} value="active" disabled={statusBusy} />
+              <span>Активен</span>
+            </label>
+            <label class="radio">
+              <input type="radio" bind:group={statusDraft} value="blocked" disabled={statusBusy} />
+              <span>Заблокирован</span>
+            </label>
+          </div>
+        </div>
+
+        <label class="field">
+          <span>Комментарий</span>
+          <textarea
+            bind:value={statusComment}
+            rows="2"
+            maxlength="500"
+            aria-label="Комментарий к изменению статуса"
+            placeholder="Не обязательно"
+          ></textarea>
+        </label>
+
+        <div class="modal-actions">
+          <Button variant="ghost" disabled={statusBusy} onclick={() => (statusEditOpen = false)}>
+            Отмена
+          </Button>
+          <Button loading={statusBusy} onclick={() => void saveStatus()}>Сохранить</Button>
+        </div>
       </div>
     </Modal>
 
@@ -2763,49 +3270,11 @@
     max-width: none;
   }
 
-  .hero-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
 
-  .hero-tabs {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
 
-  .hero-tab {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--muted);
-    cursor: pointer;
-    transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
-  }
 
-  .hero-tab:hover {
-    color: var(--primary);
-    background: var(--bg);
-  }
 
-  .hero-tab:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
 
-  .hero-tab.active {
-    border-color: var(--primary-border);
-    background: var(--primary-bg);
-    color: var(--primary);
-  }
 
   .interests .tr {
     display: grid;
@@ -2893,6 +3362,12 @@
     padding-top: 4px;
   }
 
+  .radio-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
   .radio {
     display: inline-flex;
     align-items: center;
@@ -2963,17 +3438,9 @@
   }
 
 
-  h1 {
-    margin: 0;
-    font-size: var(--font-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--text);
-  }
-
   h2 {
     margin: 0 0 var(--space-3);
-    font-size: 16px;
+    font-size: var(--font-lg);
   }
 
   .card {
@@ -2987,6 +3454,27 @@
   .card:has(.pager-wrap) {
     display: flex;
     flex-direction: column;
+  }
+
+  .req-id {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .req-date {
+    color: var(--muted);
+    font-size: var(--font-sm);
+    font-weight: 400;
+    white-space: nowrap;
+  }
+
+  :global(.page-toolbar h1) {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 
   .state {
@@ -3018,78 +3506,12 @@
     font-size: 14px;
   }
 
-  .hero {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-    padding: var(--space-4);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-sm);
-  }
 
-  .hero-main {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
 
-  .hero h1 {
-    margin: 0;
-    min-width: 0;
-    font-size: var(--font-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    overflow-wrap: anywhere;
-  }
 
-  .hero-role {
-    display: block;
-    margin-top: 2px;
-    color: var(--muted);
-    font-size: 13px;
-  }
 
-  .head-right {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    margin-left: auto;
-  }
 
-  .hero-status {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
 
-  .hero-status .state {
-    padding: 0 6px;
-    border: none;
-    border-radius: 0;
-    font-size: 13px;
-  }
-
-  .back {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 auto;
-    width: 32px;
-    height: 32px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--muted);
-    text-decoration: none;
-    transition: color 0.12s ease, border-color 0.12s ease;
-  }
-
-  .back:hover {
-    border-color: var(--primary-hover);
-    color: var(--primary-hover);
-  }
 
   .avatar {
     position: relative;
@@ -3108,68 +3530,11 @@
     font-weight: 600;
   }
 
-  .avatar img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
 
-  .avatar-edit {
-    position: relative;
-    flex: 0 0 auto;
-  }
 
-  .avatar-btn {
-    padding: 0;
-    border: none;
-    cursor: pointer;
-  }
 
-  .avatar-btn:disabled {
-    cursor: default;
-  }
 
-  .avatar-overlay {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 50%;
-    background: rgba(0, 0, 0, 0.45);
-    color: #fff;
-    opacity: 0;
-    transition: opacity 0.15s ease;
-  }
 
-  .avatar-btn:hover .avatar-overlay,
-  .avatar-btn:focus-visible .avatar-overlay,
-  .avatar-btn:disabled .avatar-overlay {
-    opacity: 1;
-  }
-
-  .avatar-remove {
-    position: absolute;
-    top: -6px;
-    right: -6px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: 50%;
-    background: var(--surface);
-    color: var(--danger);
-    cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
-  }
-
-  .avatar-remove:hover {
-    background: var(--danger);
-    color: #fff;
-  }
 
   .avatar-remove:disabled {
     opacity: 0.6;
@@ -3178,6 +3543,83 @@
 
   .avatar-input {
     display: none;
+  }
+
+  .profile-group {
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--border-secondary);
+  }
+
+  .profile-group:last-of-type {
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+
+  .profile-group-title {
+    margin: 0 0 var(--space-3);
+    color: var(--text-description);
+    font-size: var(--font-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .profile-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3) var(--field-grid-gap);
+  }
+
+  .profile-field {
+    min-width: 0;
+  }
+
+  .profile-field.wide {
+    grid-column: 1 / -1;
+  }
+
+  .field-hint {
+    display: block;
+    margin-top: var(--space-1);
+    color: var(--text-description);
+    font-size: var(--font-xs);
+  }
+
+  .profile-error {
+    margin-bottom: var(--space-3);
+  }
+
+  .toolbar-avatar {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+  }
+
+  .toolbar-avatar .avatar {
+    width: 40px;
+    height: 40px;
+    font-size: var(--font-md);
+  }
+
+  .photo-preview {
+    display: grid;
+    place-items: center;
+    width: 120px;
+    height: 120px;
+    margin-inline: auto;
+    border-radius: var(--radius-pill);
+    background: var(--primary-bg);
+    color: var(--primary);
+    overflow: hidden;
+  }
+
+  .photo-preview img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 
   .card-head {
@@ -3299,6 +3741,10 @@
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
     gap: var(--space-5);
     align-items: start;
+  }
+
+  .account.single {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .account-main,
@@ -3455,28 +3901,7 @@
     color: var(--primary);
   }
 
-  .tab-count {
-    position: absolute;
-    top: -5px;
-    right: -5px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
-    border-radius: 999px;
-    background: var(--primary);
-    color: #fff;
-    font-size: 10px;
-    font-weight: 600;
-    line-height: 1;
-  }
 
-  .tab-count.muted {
-    background: var(--bg);
-    color: var(--muted);
-  }
 
   .state.transfer-chip {
     border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
@@ -3515,18 +3940,12 @@
     align-items: start;
   }
 
-  .requests-main,
-  .requests-side {
-    min-width: 0;
+  .requests-layout.single {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .requests-side {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    position: sticky;
-    top: var(--space-4);
-    align-self: start;
+  .requests-main {
+    min-width: 0;
   }
 
   .toolbar-btn {
@@ -3568,7 +3987,7 @@
     padding: 0 4px;
     border-radius: 999px;
     background: var(--primary);
-    color: #fff;
+    color: var(--on-primary);
     font-size: 10px;
     font-weight: 600;
     line-height: 1;
@@ -3795,15 +4214,38 @@
       grid-template-columns: minmax(0, 1fr);
     }
 
-    .account-side,
-    .requests-side {
+    .account-side {
       position: static;
     }
   }
 
-  @media (max-width: 720px) {
-    .hero {
-      align-items: flex-start;
+  @media (max-width: 480px) {
+    :global(.toolbar-actions .trigger-label) {
+      display: none;
+    }
+
+    .toolbar-avatar {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    .toolbar-avatar .avatar {
+      width: 44px;
+      height: 44px;
+      font-size: var(--font-md);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .toolbar-avatar {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    .toolbar-avatar .avatar {
+      width: 44px;
+      height: 44px;
+      font-size: var(--font-md);
     }
   }
 
@@ -3811,6 +4253,11 @@
   @media (max-width: 720px) {
     .table-scroll {
       overflow-x: visible;
+    }
+
+    .profile-fields {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-3);
     }
 
     .interests {

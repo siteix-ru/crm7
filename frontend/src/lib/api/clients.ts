@@ -56,6 +56,7 @@ export function getClientCard(id: number): Promise<ClientCard> {
 export interface ClientCreatePayload {
   name: string;
   company?: string;
+  client_type?: string;
   inn?: string;
   position?: string;
   city?: string;
@@ -179,6 +180,7 @@ export function deleteClientAvatar(id: number): Promise<{ has_avatar: boolean }>
 export interface ClientContactsPayload {
   name: string;
   company: string;
+  client_type: string;
   inn: string;
   position: string;
   city: string;

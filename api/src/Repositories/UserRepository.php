@@ -55,8 +55,8 @@ final class UserRepository
 
         $stmt = $pdo->prepare(
             "INSERT INTO users (ACTIVE, LOGIN, PASSWORD, LEVEL, FULL_NAME,
- STATUS, COMPANY, INN, DOLGNOST, CITY, ADDRESS, PHONE, EMAIL, reg_state)
-             VALUES ('Y', ?, ?, 5, ?, 'Y', ?, ?, ?, ?, ?, ?, ?, 'active')"
+ STATUS, COMPANY, CLIENT_TYPE, INN, DOLGNOST, CITY, ADDRESS, PHONE, EMAIL, reg_state)
+             VALUES ('Y', ?, ?, 5, ?, 'Y', ?, ?, ?, ?, ?, ?, ?, ?, 'active')"
         );
 
         $stmt->execute([
@@ -64,6 +64,7 @@ final class UserRepository
             password_hash($data['password'], PASSWORD_DEFAULT),
             $data['name'],
             ($data['company'] ?? '') !== '' ? $data['company'] : null,
+            $data['client_type'] ?? 'individual',
             ($data['inn'] ?? '') !== '' ? $data['inn'] : null,
             ($data['position'] ?? '') !== '' ? $data['position'] : null,
             ($data['city'] ?? '') !== '' ? $data['city'] : null,
@@ -81,8 +82,8 @@ final class UserRepository
 
         $stmt = $pdo->prepare(
             "INSERT INTO users (ACTIVE, LOGIN, PASSWORD, LEVEL, FULL_NAME,
- STATUS, COMPANY, INN, CITY, ADDRESS, PHONE, EMAIL, reg_state)
-             VALUES ('N', ?, ?, 5, ?, 'Y', ?, ?, ?, ?, ?, ?, 'pending')"
+ STATUS, COMPANY, CLIENT_TYPE, INN, CITY, ADDRESS, PHONE, EMAIL, reg_state)
+             VALUES ('N', ?, ?, 5, ?, 'Y', ?, ?, ?, ?, ?, ?, ?, 'pending')"
         );
 
         $stmt->execute([
@@ -90,6 +91,7 @@ final class UserRepository
             $data['password'],
             $data['name'],
             $data['company'] !== '' ? $data['company'] : null,
+            $data['client_type'] ?? 'individual',
             ($data['inn'] ?? '') !== '' ? $data['inn'] : null,
             ($data['city'] ?? '') !== '' ? $data['city'] : null,
             ($data['address'] ?? '') !== '' ? $data['address'] : null,
@@ -104,7 +106,7 @@ final class UserRepository
     {
         $stmt = Database::pdo()->prepare(
             'SELECT u.ID AS id, u.FULL_NAME AS name, u.EMAIL AS email, u.PHONE AS phone,
-                    u.COMPANY AS company, u.INN AS inn, u.DOLGNOST AS position,
+                    u.COMPANY AS company, u.CLIENT_TYPE AS client_type, u.INN AS inn, u.DOLGNOST AS position,
                     u.CITY AS city, u.ADDRESS AS address, u.TIME_ADD AS created_at,
                     h.created_at AS registered_at
              FROM users u
@@ -142,11 +144,12 @@ final class UserRepository
     public function updateContacts(int $id, array $data): void
     {
         $stmt = Database::pdo()->prepare(
-            'UPDATE users SET FULL_NAME = ?, COMPANY = ?, INN = ?, DOLGNOST = ?, CITY = ?, ADDRESS = ?, PHONE = ?, EMAIL = ? WHERE ID = ?'
+            'UPDATE users SET FULL_NAME = ?, COMPANY = ?, CLIENT_TYPE = ?, INN = ?, DOLGNOST = ?, CITY = ?, ADDRESS = ?, PHONE = ?, EMAIL = ? WHERE ID = ?'
         );
         $stmt->execute([
             $data['name'],
             $data['company'] !== '' ? $data['company'] : null,
+            $data['client_type'] ?? 'individual',
             $data['inn'] !== '' ? $data['inn'] : null,
             $data['position'] !== '' ? $data['position'] : null,
             ($data['city'] ?? '') !== '' ? $data['city'] : null,
@@ -435,7 +438,7 @@ final class UserRepository
             : '';
 
         $sql = 'SELECT u.ID AS id, u.SID AS sid, u.LOGIN AS login, u.FULL_NAME AS name,
-                        u.EMAIL AS email, u.PHONE AS phone, u.COMPANY AS company, u.INN AS inn,
+                        u.EMAIL AS email, u.PHONE AS phone, u.COMPANY AS company, u.CLIENT_TYPE AS client_type, u.INN AS inn,
                         u.DOLGNOST AS position, u.CITY AS city, u.ADDRESS AS address,
                         u.LEVEL AS level, u.ACTIVE AS active, u.reg_state AS reg_state,
                         u.TIME_ADD AS registered_at,

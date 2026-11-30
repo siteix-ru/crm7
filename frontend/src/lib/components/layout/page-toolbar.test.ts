@@ -142,7 +142,11 @@ describe('ToolbarMenu', () => {
     expect(clients).toContain('role="table"');
     expect(clients).toContain('row-link');
     expect(clients).toContain('function clearAll()');
-    expect(clients).toContain('ListSkeleton rows={Math.min(perPage, 10)}');
+    expect(clients).toContain('ListSkeleton rows={Math.max(6, Math.min(perPage || 20, 10))}');
+    expect(clients).toContain('title="Не удалось загрузить клиентов"');
+    expect(clients).toContain('>Повторить<');
+    expect(clients).toContain('clampPeriod(draft.from, draft.to)');
+    expect(clients).toContain('checked: viewActive');
     expect(clients).toContain('pending.slice(0, 3)');
     expect(clients).toContain("from '../lib/views/client-fields'");
     expect(clients).toContain('hiddenListFields');
@@ -179,7 +183,7 @@ describe('ToolbarMenu', () => {
 
   it('describes dialog menu items and shows active filter counts', () => {
     expect(menu).toContain('aria-haspopup={item.dialog ? \'dialog\' : undefined}');
-    expect(menu.match(/aria-haspopup=\{item.dialog \? 'dialog' : undefined\}/g)?.length).toBe(2);
+    expect(menu.match(/aria-haspopup=\{item.dialog \? 'dialog' : undefined\}/g)?.length).toBe(3);
     expect(menu).toContain('class="menu-item-count"');
     expect(menu).toContain('trigger()?.focus()');
     expect(menu).toContain('onpointerdown={onWindowPointerDown}');

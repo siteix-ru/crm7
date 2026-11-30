@@ -16,6 +16,7 @@
   import EmptyState from '../lib/components/ui/EmptyState.svelte';
   import ListSkeleton from '../lib/components/ui/ListSkeleton.svelte';
   import { countActive, loadFilters, saveFilters } from '../lib/filters';
+  import { clampPeriod } from '../lib/period';
   import { formatDate } from '../lib/format';
   import { addHistory } from '../lib/search-history';
   import { router } from '../lib/router.svelte';
@@ -151,6 +152,11 @@
     ...(viewportWidth > 720 ? [VIEW_FIELDS.find((field) => field.key === 'status')!] : [])
   ]);
   const viewLabel = $derived(viewMode === 'tiles' ? 'Плитки' : 'Список');
+  const viewActive = $derived(
+    viewMode === 'tiles'
+      || fieldsByView.list.length !== OPTIONAL_KEYS.length
+      || fieldsByView.tiles.length !== OPTIONAL_KEYS.length
+  );
 
   onMount(() => {
     void load();
@@ -238,6 +244,8 @@
         return { ok: false, total: 0 };
       }
       error = cause instanceof ApiError ? cause.message : 'Не удалось загрузить клиентов';
+      clients = [];
+      total = 0;
       return { ok: false, total: 0 };
     } finally {
       if (seq === loadSeq) {
@@ -293,6 +301,13 @@
     search = searchInput.trim();
     addHistory('clients', search);
     await applySearch(searchAbort.signal);
+  }
+
+  async function clearSearchOnly(): Promise<void> {
+    abortSearch();
+    search = '';
+    searchInput = '';
+    await applySearch();
   }
 
   function clearAll(): void {
@@ -377,14 +392,16 @@
   }
 
   async function applyFilterDraft(): Promise<string> {
+    const period = clampPeriod(draft.from, draft.to);
     filters = {
       ...filters,
       states: [...draft.states],
       managers: [...draft.managers],
       cities: [...draft.cities],
-      from: draft.from,
-      to: draft.to
+      from: period.from,
+      to: period.to
     };
+    draft = { ...draft, from: period.from, to: period.to };
     page = 1;
     saveClientFilters();
     const result = await load();
@@ -469,6 +486,7 @@
             id: 'view',
             label: `Вид: ${viewLabel}`,
             icon: 'view',
+            checked: viewActive,
             dialog: true,
             onclick: openView
           },
@@ -678,32 +696,47 @@
         {/each}
       </div>
       {#if pending.length > 3}
-        <button type="button" class="pending-more" onclick={() => (pendingExpanded = !pendingExpanded)}>
+        <button type="button" class="pending-more" aria-expanded={pendingExpanded} onclick={() => (pendingExpanded = !pendingExpanded)}>
           {pendingExpanded ? 'Свернуть' : `Показать все (${pending.length})`}
         </button>
       {/if}
     </div>
   {/if}
 
-  {#if loading}
-    <ListSkeleton rows={Math.min(perPage, 10)} />
+  {#if loading && clients.length === 0}
+    <ListSkeleton rows={Math.max(6, Math.min(perPage || 20, 10))} />
   {:else if clients.length === 0}
-    <EmptyState
-      icon="clients"
-      title={search || filtersActive ? 'Ничего не найдено' : 'Клиентов пока нет'}
-      description={search || filtersActive
-        ? 'Измените запрос или сбросьте фильтры.'
-        : 'Добавьте первого клиента.'}
-    >
-      {#snippet action()}
-        {#if canCreateClient}
-          <Button onclick={() => router.navigate('/clients/new')}>Новый клиент</Button>
-        {/if}
-        {#if search || filtersActive}
-          <Button variant="ghost" onclick={clearAll}>Сбросить поиск и фильтры</Button>
-        {/if}
-      {/snippet}
-    </EmptyState>
+    {#if error}
+      <EmptyState icon="clients" title="Не удалось загрузить клиентов" description={error}>
+        {#snippet action()}
+          <Button variant="ghost" onclick={() => void load()}>Повторить</Button>
+        {/snippet}
+      </EmptyState>
+    {:else if filtersActive}
+      <EmptyState
+        icon="filter"
+        title="Клиенты не найдены"
+        description="Включены фильтры — часть клиентов может быть скрыта. Сбросьте фильтры."
+      >
+        {#snippet action()}
+          <Button variant="ghost" onclick={() => void resetFilterDraft()}>Сбросить фильтры</Button>
+        {/snippet}
+      </EmptyState>
+    {:else if search}
+      <EmptyState icon="search" title="Клиенты не найдены" description="Уточните запрос или очистите поиск.">
+        {#snippet action()}
+          <Button variant="ghost" onclick={() => void clearSearchOnly()}>Очистить поиск</Button>
+        {/snippet}
+      </EmptyState>
+    {:else}
+      <EmptyState icon="clients" title="Клиентов пока нет" description="Добавьте первого клиента.">
+        {#snippet action()}
+          {#if canCreateClient}
+            <Button onclick={() => router.navigate('/clients/new')}>Новый клиент</Button>
+          {/if}
+        {/snippet}
+      </EmptyState>
+    {/if}
   {:else}
     {#if viewMode === 'list'}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -915,7 +948,7 @@
 
   h2 {
     margin: 0 0 var(--space-3);
-    font-size: 16px;
+    font-size: var(--font-lg);
   }
 
   .pending .count {
@@ -926,7 +959,7 @@
     border-radius: 999px;
     background: var(--primary);
     color: var(--on-primary);
-    font-size: 12px;
+    font-size: var(--font-xs);
     text-align: center;
   }
 
@@ -960,7 +993,7 @@
   .hint {
     margin: 0;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
 
@@ -973,14 +1006,14 @@
 
   .view-field-head {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     text-align: center;
   }
 
   .view-field-name {
     min-width: 0;
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--font-sm);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1011,7 +1044,7 @@
   }
 
   .state {
-    font-size: 12px;
+    font-size: var(--font-xs);
     padding: 3px 10px;
     border-radius: 999px;
     border: 1px solid var(--border);
@@ -1047,8 +1080,7 @@
   }
 
   .client-table-scroll:focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: -2px;
+    box-shadow: inset 0 0 0 2px var(--focus-soft);
   }
 
   .client-table {
@@ -1072,7 +1104,7 @@
     gap: var(--space-3);
     padding: 10px 16px;
     border-bottom: 1px solid var(--border-secondary);
-    font-size: 14px;
+    font-size: var(--font-md);
     cursor: pointer;
     transition: background 0.12s ease;
   }
@@ -1093,8 +1125,7 @@
   }
 
   .row-link:focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: -2px;
+    box-shadow: inset 0 0 0 2px var(--focus-soft);
   }
 
   .ct-row:has(.row-link:focus-visible),
@@ -1113,8 +1144,7 @@
   }
 
   .tile:has(.row-link:focus-visible) {
-    outline: 2px solid var(--primary);
-    outline-offset: -2px;
+    box-shadow: inset 0 0 0 2px var(--focus-soft);
   }
 
   .ct-row.pending {
@@ -1131,7 +1161,7 @@
     border-bottom-width: 2px;
     background: var(--bg);
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     cursor: default;
   }
 
@@ -1199,13 +1229,13 @@
   }
 
   .ct-manager {
-    font-size: 13px;
+    font-size: var(--font-sm);
     color: var(--text);
     min-width: 0;
   }
 
   .ct-date {
-    font-size: 13px;
+    font-size: var(--font-sm);
     white-space: nowrap;
   }
 
@@ -1345,7 +1375,7 @@
     margin-top: auto;
     padding-top: var(--space-2);
     border-top: 1px solid var(--border-secondary);
-    font-size: 13px;
+    font-size: var(--font-sm);
     color: var(--muted);
   }
 
@@ -1367,13 +1397,13 @@
     border-radius: 999px;
     background: color-mix(in srgb, var(--primary) 10%, var(--surface));
     color: var(--primary);
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 600;
     text-align: center;
   }
 
   .tile-date {
-    font-size: 12px;
+    font-size: var(--font-xs);
     color: var(--muted);
   }
 
@@ -1430,7 +1460,7 @@
   }
 
   .name {
-    font-size: 16px;
+    font-size: var(--font-lg);
     font-weight: 500;
   }
 
@@ -1438,12 +1468,12 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-3);
-    font-size: 13px;
+    font-size: var(--font-sm);
     color: var(--muted);
   }
 
   .manager {
-    font-size: 13px;
+    font-size: var(--font-sm);
     color: var(--muted);
   }
 
@@ -1452,7 +1482,7 @@
     border-radius: var(--radius-sm);
     background: var(--danger-bg);
     color: var(--danger);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
 

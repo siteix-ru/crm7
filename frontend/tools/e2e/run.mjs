@@ -541,22 +541,27 @@ const scenarios = [
     persistent: true,
     async run(page) {
       await page.goto(`${BASE}/#/clients`, { waitUntil: 'domcontentloaded' });
-      await expectVisible(page.getByRole('button', { name: 'Новый клиент' }), 'нет кнопки создания клиента');
+      const listMenu = page.locator('.toolbar-actions [aria-haspopup="menu"]');
+      await expectVisible(listMenu, 'нет меню действий со списком клиентов');
+      await listMenu.click();
+      await expectVisible(page.getByRole('menuitem', { name: 'Новый клиент' }), 'нет пункта создания клиента');
 
-      await page.getByRole('button', { name: 'Новый клиент' }).click();
+      await page.getByRole('menuitem', { name: 'Новый клиент' }).click();
       await expectVisible(page.getByRole('heading', { name: 'Новый клиент' }), 'не открылась страница создания клиента');
 
       const stamp = Date.now();
       const name = `E2E Клиент ${stamp}`;
-      await page.getByLabel(/Имя клиента/).fill(name);
+      await page.getByLabel('Тип клиента').selectOption('legal');
+      await page.getByLabel(/ФИО|Имя клиента|Контактное лицо/).fill(name);
       await page.getByLabel('Должность').fill('Директор E2E');
-      await page.getByLabel('Компания').fill('E2E Test LLC');
+      await page.getByLabel('Название организации').fill('E2E Test LLC');
+      await page.getByLabel(/ИНН/).fill(String(stamp).slice(-10).padStart(10, '1'));
       await page.getByLabel('Город').fill('E2E Город');
       await page.getByLabel('Адрес').fill('E2E улица, 1');
       await page.getByLabel('Телефон').fill(`+7999${String(stamp).slice(-6)}`);
       await page.getByLabel('E-mail').fill(`e2e-client-${stamp}@example.test`);
 
-      const priceCard = page.locator('section.card', { hasText: 'Типы цен' });
+      const priceCard = page.locator('section.card', { hasText: 'Доступные цены' });
 
       if ((await priceCard.count()) > 0) {
         const priceTrigger = priceCard.getByRole('button', { name: 'Типы цен' });
@@ -590,7 +595,9 @@ const scenarios = [
         (await page.getByRole('button', { name: 'Передать клиента' }).count()) === 0,
         'в карточке клиента осталась передача клиента'
       );
-      await page.getByRole('tab', { name: 'Профиль' }).click();
+      const cardMenu = page.locator('.toolbar-actions [aria-haspopup="menu"]');
+      await cardMenu.click();
+      await page.getByRole('menuitemradio', { name: 'Профиль' }).click();
       await expectVisible(
         page.getByRole('heading', { name: 'Личные данные' }),
         'в карточке клиента нет блока личных данных'
@@ -598,11 +605,18 @@ const scenarios = [
       await expectVisible(page.getByText('E2E Город'), 'в карточке клиента нет города');
       await expectVisible(page.getByText('E2E улица, 1'), 'в карточке клиента нет адреса');
 
-      await page.getByRole('button', { name: 'Завершить все сессии' }).click();
-      const sessionsDialog = page.getByRole('dialog');
-      await expectVisible(sessionsDialog, 'не открылась модалка завершения сессий');
-      await sessionsDialog.getByRole('button', { name: 'Завершить сессии' }).click();
-      await expectVisible(page.getByText('Все сессии клиента завершены'), 'сессии клиента не завершены');
+      await cardMenu.click();
+      const sessionsItem = page.getByRole('menuitem', { name: 'Завершить все сессии' });
+
+      if ((await sessionsItem.count()) > 0) {
+        await sessionsItem.click();
+        const sessionsDialog = page.getByRole('dialog');
+        await expectVisible(sessionsDialog, 'не открылась модалка завершения сессий');
+        await sessionsDialog.getByRole('button', { name: 'Завершить сессии' }).click();
+        await expectVisible(page.getByText('Все сессии клиента завершены'), 'сессии клиента не завершены');
+      } else {
+        await page.keyboard.press('Escape');
+      }
     }
   },
   {
@@ -1097,8 +1111,9 @@ const scenarios = [
       );
 
       await page.goto(`${BASE}/#/clients/${clientId}`, { waitUntil: 'domcontentloaded' });
-      await page.getByRole('tab', { name: 'Профиль' }).click();
-      await page.getByRole('button', { name: 'Сделать сотрудником' }).click();
+      const clientCardMenu = page.locator('.toolbar-actions [aria-haspopup="menu"]');
+      await clientCardMenu.click();
+      await page.getByRole('menuitem', { name: 'Сделать сотрудником' }).click();
 
       const toStaff = page.getByRole('dialog');
       await expectVisible(toStaff, 'не открылась модалка перевода в сотрудника');

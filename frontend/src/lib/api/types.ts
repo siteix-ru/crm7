@@ -359,6 +359,7 @@ export interface ClientItem {
   email: string;
   phone: string;
   company: string;
+  client_type?: string;
   inn: string;
   position: string;
   city: string;
@@ -434,6 +435,7 @@ export interface AdminUser {
   email: string;
   phone: string;
   company: string;
+  client_type?: string;
   inn: string;
   position: string;
   level: number;
@@ -719,6 +721,7 @@ export interface PendingClient {
   email: string;
   phone: string;
   company: string;
+  client_type?: string;
   inn: string;
   position: string;
   city: string;
@@ -801,6 +804,7 @@ export interface ClientCard {
     email: string;
     phone: string;
     company: string;
+    client_type?: string;
     inn: string;
     position: string;
     city: string;

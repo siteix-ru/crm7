@@ -433,6 +433,7 @@ final class ClientController extends ApiController
                 'email' => (string) ($row['email'] ?? ''),
                 'phone' => (string) ($row['phone'] ?? ''),
                 'company' => (string) ($row['company'] ?? ''),
+                'client_type' => (string) ($row['client_type'] ?? 'individual'),
                 'inn' => (string) ($row['inn'] ?? ''),
                 'position' => (string) ($row['position'] ?? ''),
                 'city' => (string) ($row['city'] ?? ''),

@@ -15,6 +15,7 @@
     max?: string | number;
     step?: string | number;
     maxlength?: number;
+    required?: boolean;
     ariaLabel?: string;
     ariaInvalid?: boolean;
     ariaDescribedby?: string;
@@ -38,6 +39,7 @@
     max,
     step,
     maxlength,
+    required = false,
     ariaLabel,
     ariaInvalid,
     ariaDescribedby,
@@ -48,7 +50,9 @@
   }: Props = $props();
 
   const errorId = `input-error-${Math.random().toString(36).slice(2, 9)}`;
-  const describedBy = $derived(error !== '' ? errorId : ariaDescribedby);
+  const describedBy = $derived(
+    [ariaDescribedby, error !== '' ? errorId : ''].filter(Boolean).join(' ') || undefined
+  );
   const invalid = $derived(error !== '' || ariaInvalid === true);
 </script>
 
@@ -68,6 +72,7 @@
     {max}
     {step}
     {maxlength}
+    {required}
     {id}
     {list}
     aria-label={ariaLabel}

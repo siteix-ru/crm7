@@ -31,7 +31,9 @@ final class ClientProvisioningService
     public function create(array $input, array $actor): array
     {
         $name = trim((string) ($input['name'] ?? ''));
-        $inn = preg_replace('/\s+/', '', (string) ($input['inn'] ?? '')) ?? '';
+        $company = trim((string) ($input['company'] ?? ''));
+        $inn = preg_replace('/\D+/', '', (string) ($input['inn'] ?? '')) ?? '';
+        $clientType = ClientTypes::normalize((string) ($input['client_type'] ?? ''));
         $city = mb_substr(trim((string) ($input['city'] ?? '')), 0, 128);
         $address = mb_substr(trim((string) ($input['address'] ?? '')), 0, 255);
         $phone = trim((string) ($input['phone'] ?? ''));
@@ -45,8 +47,10 @@ final class ClientProvisioningService
             throw new HttpException(422, 'validation_error', 'Название клиента слишком длинное');
         }
 
-        if ($inn !== '' && preg_match('/^(\d{10}|\d{12})$/', $inn) !== 1) {
-            throw new HttpException(422, 'validation_error', 'ИНН должен содержать 10 или 12 цифр');
+        $typeError = ClientTypes::validate($clientType, $name, $company, $inn);
+
+        if ($typeError !== null) {
+            throw new HttpException(422, 'validation_error', $typeError);
         }
 
         $phoneDigits = preg_replace('/\D+/', '', $phone) ?? '';
@@ -87,7 +91,9 @@ final class ClientProvisioningService
                 'login' => $login,
                 'password' => $password,
                 'name' => $name,
+                'company' => $company,
                 'inn' => $inn,
+                'client_type' => $clientType,
                 'city' => $city,
                 'address' => $address,
                 'phone' => $phone,
@@ -142,7 +148,8 @@ final class ClientProvisioningService
 
         $name = trim((string) ($input['name'] ?? ''));
         $company = mb_substr(trim((string) ($input['company'] ?? '')), 0, 255);
-        $inn = preg_replace('/\s+/', '', (string) ($input['inn'] ?? '')) ?? '';
+        $inn = preg_replace('/\D+/', '', (string) ($input['inn'] ?? '')) ?? '';
+        $clientType = ClientTypes::normalize((string) ($input['client_type'] ?? ''));
         $position = mb_substr(trim((string) ($input['position'] ?? '')), 0, 255);
         $city = mb_substr(trim((string) ($input['city'] ?? '')), 0, 128);
         $address = mb_substr(trim((string) ($input['address'] ?? '')), 0, 255);
@@ -158,8 +165,10 @@ final class ClientProvisioningService
             throw new HttpException(422, 'validation_error', 'Имя клиента слишком длинное');
         }
 
-        if ($inn !== '' && preg_match('/^(\d{10}|\d{12})$/', $inn) !== 1) {
-            throw new HttpException(422, 'validation_error', 'ИНН должен содержать 10 или 12 цифр');
+        $typeError = ClientTypes::validate($clientType, $name, $company, $inn);
+
+        if ($typeError !== null) {
+            throw new HttpException(422, 'validation_error', $typeError);
         }
 
         $phoneDigits = preg_replace('/\D+/', '', $phone) ?? '';
@@ -265,6 +274,7 @@ final class ClientProvisioningService
                 'name' => $name,
                 'company' => $company,
                 'inn' => $inn,
+                'client_type' => $clientType,
                 'position' => $position,
                 'city' => $city,
                 'address' => $address,

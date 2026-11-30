@@ -309,6 +309,7 @@
               class:current={item.checked === true}
               role="menuitemradio"
               aria-checked={item.checked === true}
+              aria-haspopup={item.dialog ? 'dialog' : undefined}
               aria-label={item.count ? `${item.label}, ${item.count}` : undefined}
               disabled={item.disabled}
               onclick={() => run(item)}
@@ -544,6 +545,23 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  @media (pointer: coarse) {
+    .menu-trigger {
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    .menu-trigger.labelled {
+      width: auto;
+    }
+
+    .menu-item {
+      min-height: 44px;
+    }
   }
 
   .menu-item-count {

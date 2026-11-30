@@ -44,7 +44,7 @@
     height: 56px;
     margin-bottom: var(--space-2);
     border-radius: 50%;
-    background: color-mix(in srgb, var(--primary) 8%, white);
+    background: color-mix(in srgb, var(--primary) 8%, var(--surface));
     color: var(--primary);
   }
 

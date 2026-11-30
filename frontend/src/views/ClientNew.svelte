@@ -7,6 +7,7 @@
   import type { ManagerItem, PriceType } from '../lib/api/types';
   import { auth } from '../lib/stores/auth.svelte';
   import { appSettings } from '../lib/stores/app-settings.svelte';
+  import { CLIENT_TYPES, clientType, clientTypeFields } from '../lib/client-types';
   import { router } from '../lib/router.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import HelpTip from '../lib/components/ui/HelpTip.svelte';
@@ -22,6 +23,7 @@
 
   let form = $state({
     name: '',
+    client_type: 'individual',
     company: '',
     inn: '',
     position: '',
@@ -32,6 +34,7 @@
     login: ''
   });
   let errors = $state<Record<string, string>>({});
+  const formRules = $derived(clientTypeFields(clientType(form.client_type)));
   let saving = $state(false);
   let actionError = $state('');
   let managers = $state<ManagerItem[]>([]);
@@ -96,6 +99,8 @@
     const phone = form.phone.trim();
     const login = form.login.trim();
     const digits = phone.replace(/\D/g, '');
+    const type = clientType(form.client_type);
+    const rules = clientTypeFields(type);
 
     if (name.length < 2) {
       next.name = 'Укажите имя клиента (минимум 2 символа)';
@@ -105,8 +110,25 @@
       next.email = 'Некорректный e-mail';
     }
 
-    if (inn !== '' && !innPattern.test(inn)) {
-      next.inn = 'ИНН должен содержать 10 или 12 цифр';
+    if (rules.company?.required && form.company.trim() === '') {
+      next.company = 'Укажите название организации';
+    }
+
+    if (rules.inn?.required && inn === '') {
+      next.inn = 'Укажите ИНН';
+    }
+
+    if (inn !== '') {
+      const innDigits = inn.replace(/\D/g, '');
+      const expected = type === 'legal' ? 10 : type === 'individual' ? null : 12;
+
+      if (expected === null && !innPattern.test(innDigits)) {
+        next.inn = 'ИНН должен содержать 10 или 12 цифр';
+      }
+
+      if (expected !== null && innDigits.length !== expected) {
+        next.inn = `ИНН должен содержать ${expected} цифр`;
+      }
     }
 
     if (phone !== '' && (digits.length < 10 || digits.length > 15)) {
@@ -135,6 +157,7 @@
     try {
       created = await createClient({
         name: form.name.trim(),
+        client_type: form.client_type,
         company: form.company.trim(),
         inn: form.inn.trim(),
         position: form.position.trim(),
@@ -204,51 +227,67 @@
         <div class="main">
           <section class="card">
             <h2>Личные данные</h2>
+            <label class="field client-type-field">
+              <span>Тип клиента</span>
+              <select bind:value={form.client_type}>
+                {#each CLIENT_TYPES as option (option.value)}
+                  <option value={option.value}>{option.label}</option>
+                {/each}
+              </select>
+            </label>
             <div class="form-groups">
               <div class="form-group">
                 <span class="form-group-title">Контактное лицо</span>
                 <div class="grid">
                   <Input
                     inline
-                    label="Имя клиента *"
+                    label={`${formRules.name?.label ?? 'Имя клиента'} *`}
                     bind:value={form.name}
                     maxlength={255}
                     error={errors.name}
                     placeholder="Например, Иван Петров"
                   />
-                  <Input
-                    inline
-                    label="Должность"
-                    bind:value={form.position}
-                    maxlength={255}
-                    error={errors.position}
-                    placeholder="Например, директор"
-                  />
+                  {#if formRules.position?.show}
+                    <Input
+                      inline
+                      label="Должность"
+                      bind:value={form.position}
+                      maxlength={255}
+                      error={errors.position}
+                      placeholder="Например, директор"
+                    />
+                  {/if}
                 </div>
               </div>
 
-              <div class="form-group">
-                <span class="form-group-title">Компания</span>
-                <div class="grid">
-                  <Input
-                    inline
-                    label="Компания"
-                    bind:value={form.company}
-                    maxlength={255}
-                    error={errors.company}
-                    placeholder="Название компании"
-                  />
-                  <Input
-                    inline
-                    label="ИНН"
-                    bind:value={form.inn}
-                    inputmode="numeric"
-                    maxlength={12}
-                    error={errors.inn}
-                    placeholder="10 или 12 цифр"
-                  />
+              {#if formRules.company?.show || formRules.inn?.show}
+                <div class="form-group">
+                  <span class="form-group-title">Компания</span>
+                  <div class="grid">
+                    {#if formRules.company?.show}
+                      <Input
+                        inline
+                        label={formRules.company?.label ?? 'Компания'}
+                        bind:value={form.company}
+                        maxlength={255}
+                        error={errors.company}
+                        placeholder="Название компании"
+                      />
+                    {/if}
+                    {#if formRules.inn?.show}
+                      <Input
+                        inline
+                        label={formRules.inn?.label ?? 'ИНН'}
+                        bind:value={form.inn}
+                        inputmode="numeric"
+                        maxlength={12}
+                        error={errors.inn}
+                        placeholder={formRules.inn?.hint ?? '10 или 12 цифр'}
+                      />
+                    {/if}
+                  </div>
                 </div>
-              </div>
+              {/if}
 
               <div class="form-group">
                 <span class="form-group-title">Адрес</span>
@@ -524,6 +563,11 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
     gap: var(--space-3);
+  }
+
+  .client-type-field {
+    margin-bottom: var(--space-4);
+    max-width: 320px;
   }
 
   .form-groups {
