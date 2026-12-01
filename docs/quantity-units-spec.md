@@ -42,7 +42,10 @@
 - **`frontend/src/lib/qty.ts`**: `QtyMeta` (camelCase **и** snake_case),`qtyStep`,`qtyMin`,`conversionFactor`,`unitSale`,`unitStorage`,
   `round`,`roundToStep`,`toStorage`,`fromStorage`,`parseQty`, дефолты `0.001/0.001/1/5`, `STORAGE_PRECISION`. + `qty.test.ts`.
 - `StockLevel`/`StockItemPayload` типы.
-- **`ItemEdit`**: секция «Единицы и количество» (`UNIT_STORAGE`,`UNIT_SALE`,`QTY_STEP`,`QTY_MIN`,`SALE_TO_STORAGE_FACTOR`,`PRICE_UNIT`), load/save.
+- **`ItemEdit`**: секция «Единицы и количество» (`UNIT`/`UNIT_STORAGE`,`UNIT_SALE`,`QTY_STEP`,`QTY_MIN`,`SALE_TO_STORAGE_FACTOR`,`PRICE_UNIT`), load/save.
+  **UI-упрощение:** `Единица измерения` == `Единица хранения`; одно поле внутри блока, **`unit` (`UNIT`) == `UNIT_STORAGE`**;
+  `UNIT_STORAGE` колонка **сохранена (BC), синхронизирована `=UNIT`**, отдельный ввод `unit_storage` **не нужен**;
+  отдельная только `Единица продажи` `UNIT_SALE`; `unit_storage` output `UNIT_STORAGE?:UNIT`.
 - **`Cart`/`cart.svelte.ts`**: `CartItem`+поля; `min/step={qtyMin/qtyStep}`; `±qtyStep`; `roundToStep`; **`Math.max(qty_min,...)`**;
   `Math.max(0.001,...)`→`qty_min`; `min=0.001→qtyMin`; **`0→удалить→отмена→qty_min`** (связка с `4522e01`, был `1`);
   `cart.add` принимает/передаёт поля; `Stocks`/`ItemCard` wiring; `4522e01` сохранён.
