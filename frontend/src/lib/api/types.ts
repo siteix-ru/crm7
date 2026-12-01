@@ -580,6 +580,10 @@ export interface StockLevelEntry {
   warehouse_id: number;
   warehouse_name: string;
   quantity: number;
+  /** Reserved balance (R). */
+  reserved?: string | number;
+  /** Physical balance = available + reserved (P). */
+  physical_quantity?: string;
   unit: string;
   actual_date: string | null;
   current: boolean;
@@ -622,7 +626,9 @@ export interface StockLevel {
   unit: string;
   /** Available balance (legacy field). */
   quantity: number;
-  /** Physical balance = available + reserved. */
+  /** Reserved balance (R). */
+  reserved?: string | number;
+  /** Physical balance = available + reserved (P). */
   physical_quantity?: string;
   description: string;
   actual_date: string | null;

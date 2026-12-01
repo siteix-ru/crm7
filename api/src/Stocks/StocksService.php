@@ -364,6 +364,11 @@ final class StocksService
                 'warehouse_id' => (int) $wh['ID'],
                 'warehouse_name' => (string) $wh['NAME'],
                 'quantity' => $row !== null ? (float) $row['quantity'] : 0.0,
+                // A + R + P для «остатки»; ввод только A.
+                'reserved' => $row !== null ? $this->reservations->reservedForLevel((int) $row['id']) : '0.00000',
+                'physical_quantity' => $row !== null
+                    ? Decimal::add((string) $row['quantity'], $this->reservations->reservedForLevel((int) $row['id']))
+                    : '0.00000',
                 'unit' => $row !== null ? (string) ($row['unit'] ?? '') : (string) ($level['unit'] ?? ''),
                 'actual_date' => $row !== null && $row['actual_date'] !== null ? (string) $row['actual_date'] : null,
                 'current' => $row !== null && (int) $row['id'] === $itemId,
@@ -412,6 +417,8 @@ final class StocksService
                 'name' => (string) $level['name'],
                 'unit' => (string) ($level['unit'] ?? ''),
                 'quantity' => (float) $level['quantity'],
+                // Доступный A + зарезервированное R + физический P = A + R. Поле ввода P в UI убрано.
+                'reserved' => $this->reservations->reservedForLevel((int) $level['id']),
                 'physical_quantity' => Decimal::add(
                     (string) $level['quantity'],
                     $this->reservations->reservedForLevel((int) $level['id'])

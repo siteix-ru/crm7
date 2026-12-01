@@ -117,7 +117,6 @@
   let priceUnit = $state('');
   let article = $state('');
   let quantity = $state('0');
-  let physicalQuantity = $state('');
   let description = $state('');
   let groupId = $state(0);
   let warehousePrices = $state<Record<string, Record<string, string>>>({});
@@ -277,6 +276,10 @@
       return sum + (Number.isFinite(value) ? value : 0);
     }, 0)
   );
+
+  // Σ по складам + зарезервированное R + физический P = A + R.
+  const totalReserved = $derived(levels.reduce((sum, level) => sum + (Number(level.reserved) || 0), 0));
+  const totalPhysical = $derived(totalQuantity + totalReserved);
 
   $effect(() => {
     if (!tabs.some((item) => item.id === tab)) {
@@ -456,7 +459,6 @@
         priceUnit = item.price_unit ?? '';
         article = item.article ?? '';
         quantity = String(item.quantity);
-        physicalQuantity = '';
         description = item.description ?? '';
         groupId = item.group_id ?? 0;
         warehouseId = item.warehouse_id;
@@ -828,13 +830,13 @@
     saving = true;
 
     try {
-      const hasPhysical = physicalQuantity.trim() !== '';
       const payload = {
         name: trimmedName,
         unit: unit.trim(),
         article: article.trim(),
         type: itemType,
-        ...(hasPhysical ? { physical_quantity: physicalQuantity.trim() } : { quantity: qty }),
+        // Доступный остаток A на текущем складе; P=A+R считает система. P=physical_quantity output не меняется.
+        quantity: qty,
         description: description.trim(),
         ...(pricesEnabled && priceColumns.length > 0 ? { warehouse_prices: pricePayload } : {}),
         ...(groupsEnabled ? { group_id: groupId > 0 ? groupId : null } : {}),
@@ -1098,12 +1100,6 @@
 
           <div class="row">
             <Input label="Артикул" bind:value={article} placeholder="Код / SKU" maxlength={128} disabled={!canEdit} />
-            <Input
-              label="Физический остаток (необязательно)"
-              bind:value={physicalQuantity}
-              placeholder="Оставьте пустым — используется доступный остаток"
-              disabled={!canEdit}
-            />
             <Select label="Единица измерения" bind:value={unit} disabled={!canEdit}>
               {#if unit && !UNITS.includes(unit)}
                 <option value={unit}>{unit}</option>
@@ -1113,6 +1109,12 @@
               {/each}
             </Select>
           </div>
+
+          <p class="hint qty-stock-hint">
+            Остаток — <strong>доступный остаток A</strong> на складе; он хранится и суммируется <strong>по складам</strong>.
+            Зарезервированное <strong>R</strong> не снимается при правке остатка; <strong>физический P = A + R</strong> считается системой.
+            Не путать с <strong>«Единицами и количеством»</strong> ниже.
+          </p>
 
           <!-- Единицы и количество (docs/quantity-units-spec.md) -->
           <fieldset class="qty-settings" aria-describedby="qty-settings-hint">
@@ -1165,7 +1167,13 @@
               <span class="total-value">{stockQuantityText(totalQuantity, unit)}</span>
             </div>
 
-            <p class="hint">Номенклатура одна для всех складов — меняется только количество.</p>
+            <p class="hint">
+              Σ доступный <strong>A</strong> по складам: <strong>{stockQuantityText(totalQuantity, unit)}</strong>;
+              Σ зарезервированное <strong>R</strong>: <strong>{stockQuantityText(totalReserved, unit)}</strong>;
+              Σ физический <strong>P = A + R</strong>: <strong>{stockQuantityText(totalPhysical, unit)}</strong>.
+            </p>
+
+            <p class="hint">Номенклатура одна для всех складов — меняется только количество. Редактируется только доступный остаток <strong>A</strong>.</p>
 
             {#each levels as level (level.warehouse_sid)}
               <div class="level-row" class:current={level.current}>
@@ -2086,6 +2094,11 @@
     margin: 0;
     font-size: 13px;
     color: var(--text-description);
+  }
+
+  .qty-stock-hint {
+    line-height: 1.5;
+    margin: var(--space-1) 0 var(--space-2);
   }
 
   .center {

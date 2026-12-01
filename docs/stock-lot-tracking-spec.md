@@ -40,6 +40,7 @@ Non-scope (all stages): FEFO automation, new access capabilities, automatic back
 ## 3. Preserved business rules
 
 - `P = A + R`, `stock_levels.QUANTITY = A`, API `quantity` = A, `physical_quantity` = P. `[USER-APPROVED]` `[CODE-CONFIRMED]`
+- **UI simplification (STK-ITEM-EDIT):** confusing optional `Физический остаток` input removed; user edits **available `A` per warehouse**; `P = A + R`, `physical_quantity` output, `reserved`, `stock.allow_zero`, lots, `PATCH /stocks/items`, `PATCH /stocks/levels/{id}` and `physical_quantity` **input** (`resolveAvailable`) **preserved**. No API contract change. `[CODE-CONFIRMED]`
 - `TRACK_LOTS=false` keeps aggregate behavior unchanged. `[USER-APPROVED]`
 - All existing products receive `TRACK_LOTS=0`; no backfill; balances and reservations are untouched. `[USER-APPROVED]`
 - Global default applies only when creating a new product; changing it never changes existing products. `[USER-APPROVED]`
