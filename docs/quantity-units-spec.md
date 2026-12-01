@@ -1,6 +1,6 @@
 # Спека: единицы хранения/продажи и контрол количества номенклатуры
 
-Статус: **PROPOSED** (не реализовано; план для реализации). Дата: 2026-12-01.
+Статус: **ФАЗА 1 ЧАСТИЧНО РЕАЛИЗОВАНА** (см. §Реализовано). Дата: 2026-12-01.
 
 Источник: запрос пользователя. Контекст: на `/cart` ввод `0` сейчас поднимается до `0.001`
 (`cart.svelte.ts` `Math.max(0.001, ...)`), минимальный шаг/единица **захардкожены**
@@ -12,6 +12,66 @@
 > **хранится в литрах**, продаётся **частями по 1 мл**. Такие настройки должны быть **указаны
 > где-то, например в карточке позиции**, и **учитываться в корзине**, при **добавлении
 > номенклатуры в заявку** и при **изменении количества в заявке**.
+
+---
+
+## Реализовано (Фаза 1, честно по факту кода)
+
+**Коммиты:** `74acac2` (спека), `f26ce41`, `a7c6410`, `4feca6b`, `1805a34`, `cefc713`.
+
+### Backend
+
+- **`094_nomenclature_units_qty.sql`** аддитивно: `UNIT_STORAGE`,`UNIT_SALE`,`QTY_STEP`(0.001),
+  `QTY_MIN`(0.001),`SALE_TO_STORAGE_FACTOR`(1, decimal(20,9)),`PRICE_UNIT` + backfill `UNIT`.
+- **`App\Stocks\UnitConversion`** (`factor`,`toStorage`,`fromStorage`,`roundToStep`,`STORAGE_PRECISION=5`,`DEFAULT_*`,`format`,...).
+  **Важно:** `App\Support\Decimal` — целочисленный 5-знаковый, **без** `multiply/divide/round`, не принимает >5 знаков/`1e-6`;
+  `UnitConversion` намеренно **не** опирается на `Decimal`, использует `float`+`PHP_ROUND_HALF_UP`+5 знаков; сток-остаток
+  остаётся на `Decimal`. 
+- **`StocksRepository::nomenclatureQty()` / `updateNomenclatureQty()`**; `findLevel` + поля.
+- **`StocksService::normalizeQtyFields()` + `positiveQty()`**; валидация `qty_step>0`,`qty_min>0`,`factor>0`, длины ≤50, `422`;
+  `UNIT`-fallback; `UNIT_STORAGE→UNIT`, `UNIT_SALE→UNIT_STORAGE`, `PRICE_UNIT→null`; сохранение в `createItem`/`updateItem`.
+- **Вывод** `StocksService::level(...)` `item`: `name_sid`,`unit_storage`,`unit_sale`,`qty_step`,`qty_min`,`sale_to_storage_factor`,`price_unit`.
+- **`RequestItems::normalize`**: опционально `quantity_sale`,`unit_sale`; `quantity<=0→skip` (BC).
+- **`RequestService::normalizeItems` + `applyQtyRules()` + `resolveNameSid()`**: per-item `qty_min/qty_step`, `quantity_sale→storage`,
+  canonical `quantity`=storage, `unit`=`unit_storage`, снимки `quantity_sale`,`unit_sale`,`unit_storage`,`conversion_factor`,`qty_step`,`qty_min`;
+  `StockReservationService::apply/aggregate` **не менялся**; `POST /requests`, `POST /requests/{id}/edit`, `POST /requests/{id}/items`.
+- `php -l` чисто; `php api/bin/migrate.php` применено `094`; на `crm_local` колонки+backfill проверены.
+
+### Frontend
+
+- **`frontend/src/lib/qty.ts`**: `QtyMeta` (camelCase **и** snake_case),`qtyStep`,`qtyMin`,`conversionFactor`,`unitSale`,`unitStorage`,
+  `round`,`roundToStep`,`toStorage`,`fromStorage`,`parseQty`, дефолты `0.001/0.001/1/5`, `STORAGE_PRECISION`. + `qty.test.ts`.
+- `StockLevel`/`StockItemPayload` типы.
+- **`ItemEdit`**: секция «Единицы и количество» (`UNIT_STORAGE`,`UNIT_SALE`,`QTY_STEP`,`QTY_MIN`,`SALE_TO_STORAGE_FACTOR`,`PRICE_UNIT`), load/save.
+- **`Cart`/`cart.svelte.ts`**: `CartItem`+поля; `min/step={qtyMin/qtyStep}`; `±qtyStep`; `roundToStep`; **`Math.max(qty_min,...)`**;
+  `Math.max(0.001,...)`→`qty_min`; `min=0.001→qtyMin`; **`0→удалить→отмена→qty_min`** (связка с `4522e01`, был `1`);
+  `cart.add` принимает/передаёт поля; `Stocks`/`ItemCard` wiring; `4522e01` сохранён.
+- **`RequestNew`**: `changeRowQuantity`→`roundToStep(±qtyStep)`, `qty_min`; `Math.max(0,...)`→`qty_min`.
+- **`RequestCard`**: `saveItemQty`→`roundToStep(qtyStep/qtyMin)`, сервер перепроверит.
+- `npm run check` 0/0, `npm test` 295, `npm run build` OK.
+
+### Остатки / не в этой итерации (честно)
+
+- **Цены `PricingService`/`PriceService::sum` не пере-проводились.** `PRICE_UNIT` хранится/отдаётся/редактируется,
+  default=`unit_sale`, `price`-семантика сохранена; для `unit_sale==unit_storage`+`factor=1` суммы не меняются. 
+  **Полная price-basis rewiring** (`price * quantity_в_price_unit`, конвертация) + `request_items`-снимки в БД = **Фаза 2** (§6/§11).
+- **`request_items`-снимки** `QUANTITY_SALE`... сейчас in-memory; **БД-колонки `request_items` = Фаза 2**.
+- **`nomenclature_composition`, `set`, лоты `track_lots`, per-warehouse `stock_levels`, `units`-каталог** = Фазы 2–3 (§5/§8/§11).
+- **`0→удалить` в `RequestCard`/`RequestNew`** не добавлено (в `RequestCard` `quantity<=0` отклоняется); в корзине работает.
+- `stock.allow_zero`, `stock_reserve_enabled`, `sales_enabled`, `Decimal`, `EPSILON`, `QUANTITY_AVAILABLE>=0`, `QUANTITY>0` не трогались.
+
+### **Честная находка: точность хранения `decimal(20,5)`**
+
+Текущая БД `stock_levels.QUANTITY*`, `request_items.quantity`, `nomenclature_composition.QUANTITY`, лоты — **5 знаков**.
+`UnitConversion::STORAGE_PRECISION=5` / `qty.ts STORAGE_PRECISION=5`. 
+
+- **`unit_storage=l` + `unit_sale=ml` по 1 ml** (`factor=1e-3`, `1 ml=1e-3 l`) — **помещается**; кейс «литры → части по 1 мл» работает.
+- **`unit_storage=t` + `unit_sale=g` по 1 g** (`factor=1e-6`, `1 g=1e-6 t`) — **не помещается**: `round(1e-6,5)→0`,
+  `Decimal::parse('1e-6')` бросает. Резерв `EPSILON=0.00001`. **Тонны→граммы точно по 1 g требует:**
+  (а) `unit_storage=g` (хранить в граммах, `unit_sale=g`/`t`, `factor`), или (б) **отдельной миграции bump precision**
+  `decimal(20,5→9/10)` + `STORAGE_PRECISION`, `EPSILON`, `number_format(...,5→...)`, `Decimal::SCALE`, `request_items`, лоты, `nomenclature_composition`.
+  В Фазе 1 **не сделано**; в тексте выше §5 «`decimal(20,5)`» — фактическое текущее.
+- См. тесты `qty.test.ts` (`toStorage(1,1e-6)→0`, `toStorage(1,1e-3)→0.001`, `fromStorage(1,1e-3)→1000`).
 
 ---
 
