@@ -454,11 +454,6 @@
     background: var(--surface);
   }
 
-  .qty-box:focus-within {
-    border-color: var(--primary-border);
-    box-shadow: inset 0 0 0 2px var(--focus-soft);
-  }
-
   .step {
     display: inline-flex;
     flex: 0 0 auto;
