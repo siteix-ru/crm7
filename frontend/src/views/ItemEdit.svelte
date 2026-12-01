@@ -1045,29 +1045,35 @@
           }
         }}
       >
-        <div class="tabs" role="tablist" use:tablist aria-label="Разделы номенклатуры">
-          {#each tabs as item (item.id)}
-            <button
-              type="button"
-              role="tab"
-              id={`item-tab-${item.id}`}
-              class:active={tab === item.id}
-              aria-selected={tab === item.id}
-              aria-controls={`item-panel-${item.id}`}
-              tabindex={tab === item.id ? 0 : -1}
-              onclick={() => selectTab(item.id)}
-              onkeydown={(event) => void handleTabKeydown(event, item.id)}
-            >
-              {item.label}
-            </button>
-          {/each}
-        </div>
-
         {#if isNew}
           <p class="hint">
             Номенклатура создаётся деактивированной. Остатки и цены задаются после сохранения.
           </p>
         {/if}
+
+        <div class="header">
+          <div class="header-main">
+            <h1>{isNew ? 'Новая номенклатура' : name || 'Редактирование'}</h1>
+          </div>
+          <div class="header-actions">
+            <div class="header-tabs">
+              <button class="tab {tab === 'main' ? 'active' : ''}" onclick={() => selectTab('main')} aria-label="Основная">
+                Основная
+              </button>
+              <button class="tab {tab === 'levels' ? 'active' : ''}" onclick={() => selectTab('levels')} aria-label="Склады">
+                Склады
+              </button>
+              <button class="tab {tab === 'prices' ? 'active' : ''}" onclick={() => selectTab('prices')} aria-label="Цены">
+                Цены
+              </button>
+            </div>
+            <div class="header-dropdown">
+              <button class="dropdown-trigger" onclick={() => selectTab('composition')} aria-label="Комплекты">
+                Комплекты
+              </button>
+            </div>
+          </div>
+        </div>
 
         {#if tab === 'main'}
         <div class="form" role="tabpanel" id="item-panel-main" aria-labelledby="item-tab-main">
@@ -1812,35 +1818,6 @@
     color: var(--text-description);
   }
 
-  .tabs {
-    display: flex;
-    gap: var(--space-6);
-    overflow-x: auto;
-    border-bottom: 1px solid var(--border-secondary);
-    scrollbar-width: thin;
-  }
-
-  .tabs button {
-    flex: 0 0 auto;
-    padding: 12px 0;
-    border: none;
-    border-bottom: 2px solid transparent;
-    background: none;
-    color: var(--text);
-    font-size: 14px;
-    cursor: pointer;
-    transition: color 0.2s ease;
-  }
-
-  .tabs button:hover {
-    color: var(--primary);
-  }
-
-  .tabs button.active {
-    color: var(--primary);
-    border-bottom-color: var(--primary);
-  }
-
   .levels {
     display: flex;
     flex-direction: column;
@@ -2193,5 +2170,90 @@
     background: rgba(0, 0, 0, 0.55);
     color: #fff;
     font-size: 12px;
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--border-secondary);
+    margin-bottom: var(--space-4);
   }
+
+  .header-main h1 {
+    margin: 0;
+    font-size: var(--font-xl);
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .header-tabs {
+    display: flex;
+    gap: var(--space-1);
+    background: var(--fill-tertiary);
+    padding: var(--space-1);
+    border-radius: var(--radius-md);
+  }
+
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-2) var(--space-3);
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-description);
+    font-size: var(--font-sm);
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .tab:hover {
+    background: var(--fill-hover);
+    color: var(--text);
+  }
+
+  .tab.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .header-dropdown {
+    margin-left: var(--space-2);
+  }
+
+  .dropdown-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border-secondary);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text-description);
+    font-size: var(--font-sm);
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .dropdown-trigger:hover {
+    border-color: var(--primary-border);
+    color: var(--primary);
+  }
+
+  .form {
+    animation: fadeIn 0.15s ease;
+  }
+}
 </style>
