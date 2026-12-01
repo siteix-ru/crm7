@@ -21,6 +21,7 @@ use App\Repositories\StockImportIdempotencyRepository;
 use App\Repositories\StockReservationRepository;
 use App\Repositories\UserRepository;
 use App\Repositories\ViewLogRepository;
+use App\Stocks\UnitConversion;
 use App\Support\ImageProcessor;
 use App\Support\Decimal;
 use App\Support\ItemTypes;
@@ -429,6 +430,14 @@ final class StocksService
                 'article' => (string) ($level['article'] ?? ''),
                 'type' => $type,
                 'active' => $active,
+                // Единицы/количество (docs/quantity-units-spec.md); UNIT-* fallback на UNIT.
+                'name_sid' => $nameSid,
+                'unit_storage' => (string) ($level['unit_storage'] ?? $level['unit'] ?? ''),
+                'unit_sale' => (string) ($level['unit_sale'] ?? $level['unit_storage'] ?? $level['unit'] ?? ''),
+                'qty_step' => isset($level['qty_step']) && (float) $level['qty_step'] > 0 ? (float) $level['qty_step'] : \App\Stocks\UnitConversion::DEFAULT_QTY_STEP,
+                'qty_min' => isset($level['qty_min']) && (float) $level['qty_min'] > 0 ? (float) $level['qty_min'] : \App\Stocks\UnitConversion::DEFAULT_QTY_MIN,
+                'sale_to_storage_factor' => isset($level['sale_to_storage_factor']) && (float) $level['sale_to_storage_factor'] > 0 ? (float) $level['sale_to_storage_factor'] : \App\Stocks\UnitConversion::DEFAULT_FACTOR,
+                'price_unit' => isset($level['price_unit']) && (string) $level['price_unit'] !== '' ? (string) $level['price_unit'] : null,
                 'composition' => $composition,
                 'photos' => $this->photos->forNames([$nameSid])[$nameSid] ?? [],
             ],
@@ -1094,6 +1103,12 @@ final class StocksService
                 $this->stocks->setNomenclatureActive((string) $item['SID'], false);
             }
 
+            // Единицы/количество.
+            $this->stocks->updateNomenclatureQty(
+                (string) $item['SID'],
+                $this->normalizeQtyFields($input, $unit)
+            );
+
             $actualDate = date('Y-m-d');
 
             $itemId = $this->stocks->createLevel([
@@ -1202,6 +1217,12 @@ final class StocksService
 
             $this->stocks->renameNomenclature($nameSid, $name, $unit, $description);
             $this->stocks->setNomenclatureGroup($nameSid, $groupId);
+
+            // Единицы/количество (per-item).
+            $this->stocks->updateNomenclatureQty(
+                $nameSid,
+                $this->normalizeQtyFields($input, $unit, $this->stocks->nomenclatureQty($nameSid))
+            );
 
             if (array_key_exists('article', $input)) {
                 $this->stocks->setNomenclatureArticle($nameSid, $this->normalizeArticle($input['article']));
@@ -1612,6 +1633,71 @@ final class StocksService
         }
 
         return [$name, $unit, $quantity, $description !== '' ? $description : null];
+    }
+
+    /**
+     * Нормализует настройки единиц/количества.
+     *
+     * @param array<string, mixed> $input
+     * @param array<string, mixed> $current
+     * @return array{unit_storage: ?string, unit_sale: ?string, qty_step: ?float, qty_min: ?float, sale_to_storage_factor: ?float, price_unit: ?string}
+     */
+    private function normalizeQtyFields(array $input, string $unit, array $current = []): array
+    {
+        $fields = [];
+
+        $unitStorage = array_key_exists('unit_storage', $input)
+            ? trim((string) ($input['unit_storage'] ?? ''))
+            : (isset($current['unit_storage']) ? trim((string) $current['unit_storage']) : '');
+        $unitSale = array_key_exists('unit_sale', $input)
+            ? trim((string) ($input['unit_sale'] ?? ''))
+            : (isset($current['unit_sale']) ? trim((string) $current['unit_sale']) : '');
+        $priceUnit = array_key_exists('price_unit', $input)
+            ? trim((string) ($input['price_unit'] ?? ''))
+            : (isset($current['price_unit']) ? trim((string) $current['price_unit']) : '');
+
+        if ($unitStorage === '') {
+            $unitStorage = $unit;
+        }
+        if ($unitSale === '') {
+            $unitSale = $unitStorage;
+        }
+
+        $fields['unit_storage'] = mb_substr($unitStorage, 0, 50);
+        $fields['unit_sale'] = mb_substr($unitSale, 0, 50);
+        $fields['price_unit'] = $priceUnit !== '' ? mb_substr($priceUnit, 0, 50) : null;
+
+        $fields['qty_step'] = $this->positiveQty($input, 'qty_step', $current['qty_step'] ?? null, UnitConversion::DEFAULT_QTY_STEP);
+        $fields['qty_min'] = $this->positiveQty($input, 'qty_min', $current['qty_min'] ?? null, UnitConversion::DEFAULT_QTY_MIN);
+        $fields['sale_to_storage_factor'] = $this->positiveQty($input, 'sale_to_storage_factor', $current['sale_to_storage_factor'] ?? null, UnitConversion::DEFAULT_FACTOR);
+
+        if (mb_strlen($fields['unit_storage']) > 50 || mb_strlen($fields['unit_sale']) > 50) {
+            throw new HttpException(422, 'validation_error', 'Единица измерения слишком длинная');
+        }
+
+        return $fields;
+    }
+
+    /** @param array<string, mixed> $input */
+    private function positiveQty(array $input, string $key, mixed $current, float $default): float
+    {
+        $raw = array_key_exists($key, $input) ? $input[$key] : $current;
+
+        if ($raw === null || $raw === '') {
+            return $default;
+        }
+
+        if (!is_numeric($raw)) {
+            throw new HttpException(422, 'validation_error', 'Количество должно быть числом');
+        }
+
+        $value = (float) $raw;
+
+        if (!is_finite($value) || $value <= 0.0) {
+            throw new HttpException(422, 'validation_error', 'Количество должно быть положительным');
+        }
+
+        return $value;
     }
 
     public function renameWarehouse(array $user, array $capabilities, int $warehouseId, array $input): array

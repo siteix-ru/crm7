@@ -634,7 +634,10 @@ final class StocksRepository
         $stmt = Database::pdo()->prepare(
             'SELECT l.ID AS id, l.STOCK_SID AS stock_sid, l.NAME AS name, l.NAME_SID AS name_sid, l.UNIT AS unit,
                     l.QUANTITY AS quantity, l.ACTUAL_DATE AS actual_date, n.DESCRIPTION AS description,
-                    n.ARTICLE AS article, n.TYPE AS type, n.ACTIVE AS active, n.group_id AS group_id
+                    n.ARTICLE AS article, n.TYPE AS type, n.ACTIVE AS active, n.group_id AS group_id,
+                    n.UNIT_STORAGE AS unit_storage, n.UNIT_SALE AS unit_sale,
+                    n.QTY_STEP AS qty_step, n.QTY_MIN AS qty_min,
+                    n.SALE_TO_STORAGE_FACTOR AS sale_to_storage_factor, n.PRICE_UNIT AS price_unit
              FROM stock_levels l
              LEFT JOIN nomenclature n ON n.SID = l.NAME_SID
              WHERE l.ID = ? LIMIT 1'
@@ -654,6 +657,100 @@ final class StocksRepository
     {
         Database::pdo()->prepare('UPDATE nomenclature SET ACTIVE = ? WHERE SID = ?')
             ->execute([$active ? 'Y' : 'N', $sid]);
+    }
+
+    /**
+     * Настройки единиц/количества номенклатуры.
+     *
+     * @return array{unit_storage: string, unit_sale: string, qty_step: float, qty_min: float, sale_to_storage_factor: float, price_unit: ?string, unit: string}
+     */
+    public function nomenclatureQty(string $sid): array
+    {
+        $stmt = Database::pdo()->prepare(
+            'SELECT UNIT AS unit, UNIT_STORAGE AS unit_storage, UNIT_SALE AS unit_sale,
+                    QTY_STEP AS qty_step, QTY_MIN AS qty_min,
+                    SALE_TO_STORAGE_FACTOR AS sale_to_storage_factor, PRICE_UNIT AS price_unit
+             FROM nomenclature WHERE SID = ? LIMIT 1'
+        );
+        $stmt->execute([$sid]);
+        $row = $stmt->fetch();
+
+        return self::qtyDefaults($row === false ? null : $row);
+    }
+
+    /**
+     * Сохраняет настройки единиц/количества. Поля nullable UNIT_* оставляем nullable.
+     *
+     * @param array{unit_storage?: ?string, unit_sale?: ?string, qty_step?: ?float, qty_min?: ?float, sale_to_storage_factor?: ?float, price_unit?: ?string} $fields
+     */
+    public function updateNomenclatureQty(string $sid, array $fields): void
+    {
+        $sets = [];
+        $params = [];
+
+        foreach ([
+            'unit_storage' => 'UNIT_STORAGE',
+            'unit_sale' => 'UNIT_SALE',
+            'qty_step' => 'QTY_STEP',
+            'qty_min' => 'QTY_MIN',
+            'sale_to_storage_factor' => 'SALE_TO_STORAGE_FACTOR',
+            'price_unit' => 'PRICE_UNIT',
+        ] as $key => $column) {
+            if (!array_key_exists($key, $fields)) {
+                continue;
+            }
+
+            $sets[] = "$column = ?";
+            $value = $fields[$key];
+            if (is_string($value)) {
+                $value = trim($value) === '' ? null : $value;
+            }
+            $params[] = $value;
+        }
+
+        if ($sets === []) {
+            return;
+        }
+
+        $params[] = $sid;
+        Database::pdo()->prepare('UPDATE nomenclature SET ' . implode(', ', $sets) . ' WHERE SID = ?')
+            ->execute($params);
+    }
+
+    /**
+     * @param array<string, mixed>|null $row
+     * @return array{unit_storage: string, unit_sale: string, qty_step: float, qty_min: float, sale_to_storage_factor: float, price_unit: ?string, unit: string}
+     */
+    private static function qtyDefaults(?array $row): array
+    {
+        $unit = trim((string) ($row['unit'] ?? ''));
+        $unitStorage = trim((string) ($row['unit_storage'] ?? ''));
+        $unitSale = trim((string) ($row['unit_sale'] ?? ''));
+        $priceUnit = isset($row['price_unit']) && trim((string) $row['price_unit']) !== '' ? trim((string) $row['price_unit']) : null;
+
+        if ($unitStorage === '') {
+            $unitStorage = $unit;
+        }
+        if ($unitSale === '') {
+            $unitSale = $unitStorage;
+        }
+
+        $step = isset($row['qty_step']) && is_numeric($row['qty_step']) && (float) $row['qty_step'] > 0
+            ? (float) $row['qty_step'] : \App\Stocks\UnitConversion::DEFAULT_QTY_STEP;
+        $min = isset($row['qty_min']) && is_numeric($row['qty_min']) && (float) $row['qty_min'] > 0
+            ? (float) $row['qty_min'] : \App\Stocks\UnitConversion::DEFAULT_QTY_MIN;
+        $factor = isset($row['sale_to_storage_factor']) && is_numeric($row['sale_to_storage_factor']) && (float) $row['sale_to_storage_factor'] > 0
+            ? (float) $row['sale_to_storage_factor'] : \App\Stocks\UnitConversion::DEFAULT_FACTOR;
+
+        return [
+            'unit' => $unit,
+            'unit_storage' => $unitStorage,
+            'unit_sale' => $unitSale,
+            'qty_step' => $step,
+            'qty_min' => $min,
+            'sale_to_storage_factor' => $factor,
+            'price_unit' => $priceUnit,
+        ];
     }
 
     /**
