@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { ApiError, downloadFromApi } from '../lib/api/client';
+  import { qtyMin, qtyStep, roundToStep } from '../lib/qty';
   import { listMessages, markThreadRead, sendMessage } from '../lib/api/chat';
   import {
     addActivity,
@@ -442,11 +443,17 @@
       return;
     }
 
-    const quantity = Number(rawQuantity.replace(',', '.'));
+    let quantity = Number(rawQuantity.replace(',', '.'));
 
     if (!Number.isFinite(quantity) || quantity <= 0) {
       itemModalError = 'Количество должно быть больше нуля';
       return;
+    }
+
+    // per-item qty_min/qty_step (docs/quantity-units-spec.md); сервер перепроверит.
+    const current = detail?.items.find((i) => i.id === itemModalId);
+    if (current) {
+      quantity = roundToStep(quantity, qtyStep(current as never), qtyMin(current as never));
     }
 
     const ok = await applyItems(itemPayload(new Map([[itemModalId, quantity]])));
