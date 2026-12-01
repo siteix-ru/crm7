@@ -1110,10 +1110,6 @@
             </Select>
           </div>
 
-          <p class="hint qty-stock-hint">
-            Редактируется доступный остаток на складе; зарезервированное не снимается. Итог и <strong>P = A + R</strong> — на «Остатки».
-          </p>
-
           <!-- Единицы и количество (docs/quantity-units-spec.md) -->
           <fieldset class="qty-settings" aria-describedby="qty-settings-hint">
             <legend class="qty-settings-legend">Единицы и количество</legend>
@@ -2092,11 +2088,6 @@
     margin: 0;
     font-size: 13px;
     color: var(--text-description);
-  }
-
-  .qty-stock-hint {
-    line-height: 1.5;
-    margin: var(--space-1) 0 var(--space-2);
   }
 
   .center {
