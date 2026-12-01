@@ -44,6 +44,7 @@
   import { tooltip } from '../lib/actions/tooltip';
   import Button from '../lib/components/ui/Button.svelte';
   import Input from '../lib/components/ui/Input.svelte';
+  import Select from '../lib/components/ui/Select.svelte';
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
@@ -80,6 +81,7 @@
   let actionNotice = $state('');
   let busy = $state(false);
   let avatarBusy = $state(false);
+  let isDragging = $state(false);
   let avatarInput: HTMLInputElement | null = $state(null);
   let chatBusy = $state(false);
   type TabId = 'requests' | 'drafts' | 'interests' | 'account' | 'access' | 'manager' | 'history';
@@ -330,10 +332,6 @@
   });
   let interestsSortOpen = $state(false);
   let interestsSearchTimer: ReturnType<typeof setTimeout> | undefined;
-  let interestsOpen = $state(false);
-  let interestPreview = $state<ClientInterest[]>([]);
-  let interestPreviewLoading = $state(false);
-  let interestPreviewError = $state('');
   let requestsStates = $state<string[]>([]);
   let requestsStatuses = $state<string[]>([]);
   let requestsFrom = $state('');
@@ -351,6 +349,8 @@
   let requestsSeq = 0;
   let clientDrafts = $state<RequestDraftSummary[]>([]);
   let clientDraftsSeq = 0;
+  let draftsLoading = $state(false);
+  let draftsError = $state('');
   let requestsFilterDraft = $state({
     states: [] as string[],
     statuses: [] as string[],
@@ -443,7 +443,12 @@
   );
   const canOpenHistory = $derived(Boolean(card && canOpenAccount));
   const canOpenDrafts = $derived(
-    Boolean(card && appSettings.salesEnabled && auth.can('requests.create'))
+    Boolean(
+      card
+      && appSettings.salesEnabled
+      && auth.can('requests.create')
+      && (clientDrafts.length > 0 || draftsError !== '')
+    )
   );
   const canOpenInterests = $derived(Boolean(card && canOpenAccount));
   const avatarUrl = $derived(avatars.url(id));
@@ -568,7 +573,6 @@
     });
     void avatars.load(id);
     void loadInterests();
-    void loadInterestPreview();
     void loadRequests();
     void loadClientDrafts();
     void loadStatuses();
@@ -603,7 +607,7 @@
       return;
     }
 
-    if (tab === 'drafts' && !canOpenDrafts) {
+    if (tab === 'drafts' && !canOpenDrafts && !draftsLoading) {
       tab = 'requests';
       syncTabUrl('requests');
       return;
@@ -686,7 +690,7 @@
       });
     }
 
-    if (canOpenDrafts) {
+    if (canOpenDrafts && !draftsLoading) {
       items.push({
         id: 'tab-drafts',
         label: 'Черновики заявок',
@@ -701,7 +705,7 @@
     if (canOpenInterests) {
       items.push({
         id: 'tab-interests',
-        label: 'Интересы к товарам',
+        label: 'Часто заказываемые товары',
         icon: 'stocks',
         radio: true,
         checked: tab === 'interests',
@@ -712,7 +716,7 @@
     if (canOpenHistory) {
       items.push({
         id: 'tab-history',
-        label: 'История изменений',
+        label: 'История клиента',
         icon: 'history',
         radio: true,
         checked: tab === 'history',
@@ -732,25 +736,6 @@
       });
     }
 
-    if (client.can.assign) {
-      items.push({
-        id: 'edit-manager',
-        label: 'Изменить менеджера',
-        icon: 'user',
-        dialog: true,
-        onclick: openAssign
-      });
-    }
-
-    items.push({
-      id: 'edit-status',
-      label: 'Изменить статус',
-      icon: 'check-circle',
-      dialog: true,
-      disabled: appSettings.demoMode || !client.can.access,
-      onclick: openStatusEdit
-    });
-
     if (appSettings.salesEnabled && auth.can('requests.create')) {
       items.push({ id: 'create-request', label: 'Создать заявку', icon: 'plus', onclick: startClientRequest });
     }
@@ -759,25 +744,9 @@
       items.push({ id: 'chat', label: 'Открыть чат', icon: 'chat', disabled: chatBusy, onclick: () => void openClientChat() });
     }
 
-    if (client.can.claim) {
-      items.push({ id: 'claim', label: 'Взять себе', icon: 'user', disabled: busy, onclick: () => void claimSelf() });
-    }
-
     if (canConfirm && client.client.reg_state === 'pending') {
       items.push({ id: 'approve', label: 'Подтвердить регистрацию', icon: 'check-circle', disabled: busy, onclick: () => openAction('approve') });
       items.push({ id: 'decline', label: 'Отклонить регистрацию', icon: 'close-circle', disabled: busy, onclick: () => openAction('decline') });
-    }
-
-    if (canConvertToStaff) {
-      items.push({ id: 'convert', label: 'Сделать сотрудником', icon: 'staff', dialog: true, disabled: busy, onclick: () => void openConvert() });
-    }
-
-    if (client.can.reset_password && client.client.reg_state === 'active' && !appSettings.demoMode) {
-      items.push({ id: 'password', label: 'Сбросить пароль', icon: 'key', dialog: true, disabled: busy, onclick: () => { actionError = ''; passwordConfirmOpen = true; } });
-    }
-
-    if (client.can.revoke_sessions) {
-      items.push({ id: 'sessions', label: 'Завершить все сессии', icon: 'logout', dialog: true, disabled: busy, onclick: () => { actionError = ''; sessionsConfirmOpen = true; } });
     }
 
     return items;
@@ -802,7 +771,6 @@
       || statusEditOpen
       || interestsFiltersOpen
       || interestsSortOpen
-      || interestsOpen
       || requestsFiltersOpen
       || requestsSortOpen
       || profileEditOpen;
@@ -876,26 +844,28 @@
     }
   }
 
-  async function loadInterestPreview(): Promise<void> {
-    interestPreviewLoading = true;
-    interestPreviewError = '';
-
-    try {
-      const data = await getClientInterests(id, { sort: 'qty_desc', page: 1, perPage: 20 });
-      interestPreview = data.items;
-    } catch (cause) {
-      interestPreviewError =
-        cause instanceof ApiError ? cause.message : 'Не удалось загрузить интересы';
-    } finally {
-      interestPreviewLoading = false;
+  function closePhoto(): void {
+    if (avatarBusy) {
+      return;
     }
+
+    photoOpen = false;
   }
 
   async function onAvatarSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
+    await processAvatarFile(file);
+    input.value = '';
+  }
 
-    if (!file) {
+  async function processAvatarFile(file: File | null | undefined): Promise<void> {
+    if (!file || avatarBusy) {
+      return;
+    }
+
+    if (!isSupportedAvatar(file)) {
+      actionError = 'Поддерживаются только JPG, PNG и WEBP';
       return;
     }
 
@@ -917,6 +887,51 @@
         avatarInput.value = '';
       }
     }
+  }
+
+  function isSupportedAvatar(file: File): boolean {
+    const acceptedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    return acceptedTypes.includes(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name);
+  }
+
+  function onPhotoDropzoneKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      avatarInput?.click();
+    }
+  }
+
+  function onPhotoDragEnter(event: DragEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    isDragging = !avatarBusy;
+  }
+
+  function onPhotoDragOver(event: DragEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = 'copy';
+    }
+    isDragging = !avatarBusy;
+  }
+
+  function onPhotoDragLeave(event: DragEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    isDragging = false;
+  }
+
+  async function onPhotoDrop(event: DragEvent): Promise<void> {
+    event.preventDefault();
+    event.stopPropagation();
+    isDragging = false;
+
+    if (avatarBusy) {
+      return;
+    }
+
+    await processAvatarFile(event.dataTransfer?.files?.[0]);
   }
 
   async function openClientChat(): Promise<void> {
@@ -945,9 +960,16 @@
     router.navigate(withReturnTo(`/requests/new?client=${card.client.id}`, cardReturnFrom));
   }
 
+  function closePhotoDelete(): void {
+    if (avatarBusy) {
+      return;
+    }
+
+    photoDeleteConfirmOpen = false;
+  }
+
   async function removeClientAvatar(): Promise<void> {
     photoDeleteConfirmOpen = false;
-    photoOpen = false;
     avatarBusy = true;
     actionError = '';
     actionNotice = '';
@@ -1062,6 +1084,8 @@
 
   async function loadClientDrafts(): Promise<void> {
     const seq = ++clientDraftsSeq;
+    draftsLoading = true;
+    draftsError = '';
 
     try {
       const data = await listDrafts(id);
@@ -1071,12 +1095,18 @@
       }
 
       clientDrafts = data.items;
-    } catch {
+      draftsError = '';
+    } catch (cause) {
       if (seq !== clientDraftsSeq) {
         return;
       }
 
       clientDrafts = [];
+      draftsError = cause instanceof ApiError ? cause.message : 'Не удалось загрузить черновики';
+    } finally {
+      if (seq === clientDraftsSeq) {
+        draftsLoading = false;
+      }
     }
   }
 
@@ -1289,7 +1319,54 @@
     actionError = '';
   }
 
+  function openPasswordReset(): void {
+    if (!card || !card.can.reset_password || card.client.reg_state !== 'active'
+      || appSettings.demoMode || busy || passwordLinkBusy) {
+      return;
+    }
+
+    actionError = '';
+    actionNotice = '';
+    passwordConfirmOpen = true;
+  }
+
+  function closePasswordReset(): void {
+    if (busy || passwordLinkBusy) {
+      return;
+    }
+
+    passwordConfirmOpen = false;
+  }
+
+  function openRevokeSessions(): void {
+    if (!card || !card.can.revoke_sessions || appSettings.demoMode || busy || sessionsBusy) {
+      return;
+    }
+
+    actionError = '';
+    actionNotice = '';
+    sessionsConfirmOpen = true;
+  }
+
+  function closeRevokeSessions(): void {
+    if (sessionsBusy) {
+      return;
+    }
+
+    sessionsConfirmOpen = false;
+  }
+
+  function submitRevokeSessions(event: SubmitEvent): void {
+    event.preventDefault();
+    void confirmRevokeSessions();
+  }
+
   async function confirmPasswordReset(): Promise<void> {
+    if (!card || !card.can.reset_password || card.client.reg_state !== 'active'
+      || appSettings.demoMode || busy || passwordLinkBusy || !passwordConfirmOpen) {
+      return;
+    }
+
     busy = true;
     actionError = '';
     actionNotice = '';
@@ -1305,7 +1382,6 @@
       };
       await load(true);
     } catch (cause) {
-      passwordConfirmOpen = false;
       actionError = cause instanceof ApiError ? cause.message : 'Не удалось сбросить пароль';
     } finally {
       busy = false;
@@ -1313,6 +1389,10 @@
   }
 
   async function confirmRevokeSessions(): Promise<void> {
+    if (!card || !card.can.revoke_sessions || appSettings.demoMode || sessionsBusy || !sessionsConfirmOpen) {
+      return;
+    }
+
     sessionsBusy = true;
     actionError = '';
     actionNotice = '';
@@ -1323,7 +1403,6 @@
       actionNotice = 'Все сессии клиента завершены';
       await load(true);
     } catch (cause) {
-      sessionsConfirmOpen = false;
       actionError = cause instanceof ApiError ? cause.message : 'Не удалось завершить сессии';
     } finally {
       sessionsBusy = false;
@@ -1331,6 +1410,12 @@
   }
 
   async function confirmPasswordLink(): Promise<void> {
+    if (!card || !card.can.reset_password || card.client.reg_state !== 'active'
+      || appSettings.demoMode || busy || passwordLinkBusy || !passwordConfirmOpen
+      || !card.client.email || !appSettings.mailConfigured || !auth.can('mail.recovery')) {
+      return;
+    }
+
     passwordLinkBusy = true;
     actionError = '';
     actionNotice = '';
@@ -1493,10 +1578,7 @@
       const first = Object.keys(profileErrors)[0] as ContactField | undefined;
 
       if (first) {
-        const label = modalRules[first]?.label
-          ?? contactFields.find((field) => field.key === first)?.label
-          ?? first;
-        actionError = `Проверьте поле: ${label}`;
+        actionError = profileErrors[first] ?? 'Проверьте поля формы';
         requestAnimationFrame(() => document.getElementById(`profile-${first}`)?.focus());
       }
 
@@ -1519,7 +1601,7 @@
   }
 
   function openLoginEdit(): void {
-    if (!card) {
+    if (!card || !card.can.access || appSettings.demoMode || busy || loginBusy) {
       return;
     }
 
@@ -1529,16 +1611,46 @@
     loginOpen = true;
   }
 
+  function closeLoginEdit(): void {
+    if (loginBusy) {
+      return;
+    }
+
+    loginOpen = false;
+  }
+
+  function submitLogin(event: SubmitEvent): void {
+    event.preventDefault();
+    void saveLogin();
+  }
+
   function isValidLogin(value: string): boolean {
     return /^[A-Za-z0-9][A-Za-z0-9._@-]{2,63}$/.test(value);
   }
 
   async function saveLogin(): Promise<void> {
+    if (!card || !card.can.access || appSettings.demoMode || loginBusy || !loginOpen) {
+      return;
+    }
+
+    const nextLogin = loginForm.login.trim();
+
+    if (!isValidLogin(nextLogin)) {
+      return;
+    }
+
+    if (nextLogin.toLowerCase() === card.client.login.toLowerCase()) {
+      loginOpen = false;
+      actionError = '';
+      actionNotice = 'Изменений нет';
+      return;
+    }
+
     loginBusy = true;
     actionError = '';
 
     try {
-      await changeClientLogin(id, loginForm.login.trim());
+      await changeClientLogin(id, nextLogin);
       loginOpen = false;
       actionNotice = 'Логин изменён';
       await load(true);
@@ -1642,7 +1754,7 @@
   }
 
   function openStatusEdit(): void {
-    if (!card) {
+    if (!card || !card.can.access || appSettings.demoMode || busy || statusBusy) {
       return;
     }
 
@@ -1653,8 +1765,21 @@
     statusEditOpen = true;
   }
 
+  function closeStatusEdit(): void {
+    if (statusBusy) {
+      return;
+    }
+
+    statusEditOpen = false;
+  }
+
+  function submitStatus(event: SubmitEvent): void {
+    event.preventDefault();
+    void saveStatus();
+  }
+
   async function saveStatus(): Promise<void> {
-    if (!card || statusBusy) {
+    if (!card || statusBusy || busy || !card.can.access || appSettings.demoMode) {
       return;
     }
 
@@ -1688,7 +1813,11 @@
   }
 
   function openAssign(): void {
-    managerForm = { manager_id: card?.manager ? String(card.manager.id) : '', comment: '' };
+    if (!card || !card.can.assign || busy || managerBusy) {
+      return;
+    }
+
+    managerForm = { manager_id: card.manager ? String(card.manager.id) : '', comment: '' };
     managerCommentOpen = false;
     actionError = '';
     actionNotice = '';
@@ -1696,18 +1825,44 @@
     void loadManagers();
   }
 
+  function closeAssign(): void {
+    if (managerBusy) {
+      return;
+    }
+
+    managerOpen = false;
+  }
+
+  function submitAssign(event: SubmitEvent): void {
+    event.preventDefault();
+    void saveAssign();
+  }
+
   async function saveAssign(): Promise<void> {
+    if (!card || !card.can.assign || managerBusy || !managerOpen) {
+      return;
+    }
+
+    const managerId = managerForm.manager_id === '' ? null : Number(managerForm.manager_id);
+    const currentManagerId = card.manager ? card.manager.id : null;
+
+    if (managerId === currentManagerId) {
+      managerOpen = false;
+      actionError = '';
+      actionNotice = 'Изменений нет';
+      return;
+    }
+
     managerBusy = true;
     actionError = '';
 
     try {
-      const managerId = managerForm.manager_id === '' ? null : Number(managerForm.manager_id);
       await assignClient(id, managerId, managerForm.comment.trim());
       managerOpen = false;
       actionNotice = managerId === null ? 'Менеджер снят' : 'Менеджер назначен';
       await load(true);
     } catch (cause) {
-      actionError = cause instanceof ApiError ? cause.message : 'Не удалось назначить менеджера';
+      actionError = cause instanceof ApiError ? cause.message : 'Не удалось изменить менеджера';
     } finally {
       managerBusy = false;
     }
@@ -1718,11 +1873,16 @@
   }
 
   async function openConvert(): Promise<void> {
+    if (!card || !canConvertToStaff || convertSaving) {
+      return;
+    }
+
     convertOpen = true;
     convertRole = '10';
     convertPreview = null;
     convertError = '';
     convertLoading = true;
+    convertSaving = false;
 
     try {
       convertPreview = await getUserConversion(id);
@@ -1733,7 +1893,24 @@
     }
   }
 
+  function closeConvert(): void {
+    if (convertSaving) {
+      return;
+    }
+
+    convertOpen = false;
+  }
+
+  function submitConvert(event: SubmitEvent): void {
+    event.preventDefault();
+    void confirmConvert();
+  }
+
   async function confirmConvert(): Promise<void> {
+    if (convertSaving || convertLoading || convertPreview?.can !== true || !canConvertToStaff) {
+      return;
+    }
+
     convertSaving = true;
     convertError = '';
 
@@ -1742,7 +1919,7 @@
       convertOpen = false;
       router.navigate(`/staff/${id}`);
     } catch (cause) {
-      convertError = cause instanceof ApiError ? cause.message : 'Не удалось перевести в сотрудника';
+      convertError = cause instanceof ApiError ? cause.message : 'Не удалось изменить роль';
     } finally {
       convertSaving = false;
     }
@@ -1783,8 +1960,8 @@
     </div>
   {/if}
 
-  {#if actionError}
-    <div class="alert" role={anyModalOpen() ? undefined : 'alert'}>
+  {#if actionError && !anyModalOpen()}
+    <div class="alert" role="alert">
       <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
       <span class="notify-text">{actionError}</span>
       <button
@@ -1967,7 +2144,7 @@
     {/snippet}
 
     {#if tab === 'requests'}
-      <div class="requests-layout single">
+      <div class="requests-layout single" aria-busy={requestsLoading ? 'true' : undefined}>
         <div class="requests-main">
           <div class="card">
             <div class="card-head">
@@ -2067,71 +2244,92 @@
     {/if}
 
     {#if tab === 'drafts' && canOpenDrafts}
-      <div class="account single">
+      <div class="account single" aria-busy={draftsLoading ? 'true' : undefined}>
         <div class="account-main">
-          {#if clientDrafts.length > 0}
-            <div class="card">
-              <div class="card-head">
-                <h2>Черновики заявок</h2>
+          <div class="card">
+            <div class="card-head">
+              <h2>Черновики заявок</h2>
+            </div>
+            {#if draftsLoading}
+              <div class="center" role="status"><Spinner size={22} />Загружаем черновики…</div>
+            {:else if draftsError}
+              <div class="alert drafts-error" role="alert">
+                <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
+                <span class="notify-text">{draftsError}</span>
+                <Button size="sm" variant="ghost" onclick={() => void loadClientDrafts()}>Повторить</Button>
               </div>
-              <div class="request-history drafts-list">
+            {:else if clientDrafts.length > 0}
+              <div class="request-history drafts-list" role="list" aria-label="Черновики заявок">
                 {#each clientDrafts as draft (draft.id)}
-                  <a class="history-row" href={`#${withReturnTo(`/requests/new?draft=${draft.id}`, cardReturnFrom)}`}>
-                    <div class="history-top">
-                      <span class="history-number">{draft.subject || 'Без темы'}</span>
-                    </div>
-                    <div class="draft-meta">
-                      Изменён {formatDateTime(draft.updated_at)}
-                      {#if draft.items_count > 0}· позиций: {draft.items_count}{/if}
-                    </div>
-                  </a>
+                  <div role="listitem">
+                    <a
+                      class="history-row"
+                      href={`#${withReturnTo(`/requests/new?draft=${draft.id}`, cardReturnFrom)}`}
+                      aria-label={`Открыть черновик: ${draft.subject || 'Без темы'}`}
+                      aria-describedby={`draft-meta-${draft.id}`}
+                    >
+                      <div class="history-top">
+                        <span class="history-number">{draft.subject || 'Без темы'}</span>
+                      </div>
+                      <div class="draft-meta" id={`draft-meta-${draft.id}`}>
+                        Изменён {formatDateTime(draft.updated_at)}
+                        {#if draft.items_count > 0}· позиций: {draft.items_count}{/if}
+                      </div>
+                    </a>
+                  </div>
                 {/each}
               </div>
-            </div>
-          {/if}
+            {/if}
+          </div>
         </div>
       </div>
     {/if}
 
     {#if tab === 'interests' && canOpenInterests}
-      <div class="account single">
+      <div class="account single" aria-busy={interestsLoading ? 'true' : undefined}>
         <div class="account-main">
           <div class="card">
             <div class="card-head">
               <h2>Часто заказываемые товары</h2>
-              {#if interestPreview.length > 0}
-                <button type="button" class="link-btn" onclick={() => (interestsOpen = true)}>
-                  Все интересы →
-                </button>
-              {/if}
             </div>
-            {#if interestPreviewLoading && interestPreview.length === 0}
-              <div class="center"><Spinner size={18} /></div>
-            {:else if interestPreviewError}
-              <div class="list-error">
-                <span>{interestPreviewError}</span>
-                <Button size="sm" variant="ghost" onclick={() => void loadInterestPreview()}>
-                  Повторить
-                </Button>
+            <div class="block-toolbar">
+              <div class="search">
+                <SearchInput
+                  bind:value={interestsInput}
+                  historyKey="client-interests"
+                  placeholder="Поиск номенклатуры"
+                />
               </div>
-            {:else if interestPreview.length === 0}
-              <p class="empty">Номенклатуры пока нет</p>
-            {:else}
-              <div class="request-history interest-preview">
-                {#each interestPreview as item (item.name + '|' + item.unit)}
-                  <div class="history-row">
-                    <div class="history-top">
-                      <span class="history-number">{item.name}{item.unit ? ` (${item.unit})` : ''}</span>
-                      <span class="history-date">{formatDate(item.last_at)}</span>
-                    </div>
-                    <div class="history-subject">{item.warehouse_name || '—'}</div>
-                    <div class="history-meta">
-                      Заказов: {item.orders} · Количество: {item.total_qty}
-                    </div>
-                  </div>
-                {/each}
-              </div>
-            {/if}
+
+              <button
+                type="button"
+                class="toolbar-btn"
+                class:active={interestsActiveFilters > 0}
+                title="Фильтры"
+                aria-label={interestsActiveFilters > 0
+                  ? `Фильтры, активно: ${interestsActiveFilters}`
+                  : 'Фильтры'}
+                onclick={openInterestsFilters}
+              >
+                <Icon name="filter" size={16} />
+                {#if interestsActiveFilters > 0}
+                  <span class="filter-badge">{interestsActiveFilters}</span>
+                {/if}
+              </button>
+
+              <button
+                type="button"
+                class="toolbar-btn"
+                class:active={interestsSort !== 'qty_desc'}
+                title="Сортировка"
+                aria-label="Сортировка"
+                onclick={openInterestsSort}
+              >
+                <Icon name="sort" size={16} />
+              </button>
+            </div>
+
+            {@render interestsResults()}
           </div>
         </div>
       </div>
@@ -2182,45 +2380,40 @@
             <h2>Доступ к кабинету</h2>
           </div>
           <div class="rows">
-            <div class="row">
-              <span class="row-label">Роль</span>
-              <span class="row-value">Клиент</span>
-            </div>
             {#if canConvertToStaff}
               <div class="row">
                 <span class="row-label">Учётная запись</span>
-                <span class="row-value">Клиент</span>
-                <button
-                  type="button"
-                  class="icon-btn"
-                  title="Сделать сотрудником"
-                  aria-label="Сделать сотрудником"
-                  disabled={busy}
-                  onclick={() => void openConvert()}
-                >
-                  <Icon name="staff" size={16} />
-                </button>
+                <span class="row-value">
+                  <button
+                    type="button"
+                    class="convert-link"
+                    title="Изменить роль"
+                    aria-label="Изменить роль. Текущая роль: Клиент"
+                    aria-haspopup="dialog"
+                    disabled={busy || convertSaving}
+                    onclick={() => void openConvert()}
+                  >
+                    Клиент
+                  </button>
+                </span>
               </div>
             {/if}
             <div class="row">
               <span class="row-label">Состояние</span>
               <span class="row-value">
-                <span class="state" class:on={card.client.active}>
-                  {card.client.active ? 'Активен' : 'Заблокирован'}
-                </span>
-              </span>
-              {#if !appSettings.demoMode}
                 <button
                   type="button"
-                  class="icon-btn"
-                  title={card.client.active ? 'Заблокировать' : 'Разблокировать'}
-                  aria-label={card.client.active ? 'Заблокировать' : 'Разблокировать'}
-                  disabled={busy}
-                  onclick={() => openAction(card?.client.active ? 'block' : 'unblock')}
+                  class="state state-button"
+                  class:on={card.client.active}
+                  title={`Изменить статус. Сейчас: ${card.client.active ? 'Активен' : 'Заблокирован'}`}
+                  aria-label={`Изменить статус. Сейчас: ${card.client.active ? 'Активен' : 'Заблокирован'}`}
+                  aria-haspopup="dialog"
+                  disabled={busy || appSettings.demoMode || !card.can.access}
+                  onclick={openStatusEdit}
                 >
-                  <Icon name={card.client.active ? 'close-circle' : 'check-circle'} size={16} />
+                  {card.client.active ? 'Активен' : 'Заблокирован'}
                 </button>
-              {/if}
+              </span>
             </div>
             <div class="row">
               <span class="row-label">Регистрация</span>
@@ -2245,56 +2438,60 @@
           <div class="rows">
             <div class="row">
               <span class="row-label">Логин</span>
-              <span class="row-value">{card.client.login}</span>
-              {#if card.can.access && !appSettings.demoMode}
-                <button
-                  type="button"
-                  class="icon-btn"
-                  title="Изменить логин"
-                  aria-label="Изменить логин"
-                  disabled={busy}
-                  onclick={openLoginEdit}
-                >
-                  <Icon name="edit" size={16} />
-                </button>
-              {/if}
+              <span class="row-value">
+                {#if card.can.access && !appSettings.demoMode}
+                  <button
+                    type="button"
+                    class="credential-link"
+                    title="Изменить логин"
+                    aria-label={`Изменить логин. Текущий логин: ${card.client.login}`}
+                    aria-haspopup="dialog"
+                    disabled={busy || loginBusy}
+                    onclick={openLoginEdit}
+                  >
+                    {card.client.login}
+                  </button>
+                {:else}
+                  {card.client.login}
+                {/if}
+              </span>
             </div>
             <div class="row">
               <span class="row-label">Пароль</span>
-              <span class="row-value">Сброс завершит активные сессии</span>
-              {#if card.can.reset_password && card.client.reg_state === 'active'}
-                <button
-                  type="button"
-                  class="icon-btn"
-                  title="Сбросить пароль"
-                  aria-label="Сбросить пароль"
-                  disabled={busy}
-                  onclick={() => {
-                    actionError = '';
-                    passwordConfirmOpen = true;
-                  }}
-                >
-                  <Icon name="key" size={16} />
-                </button>
-              {/if}
+              <span class="row-value">
+                {#if card.can.reset_password && card.client.reg_state === 'active'}
+                  <button
+                    type="button"
+                    class="credential-link"
+                    title="Сбросить пароль"
+                    aria-label="Сбросить пароль. Сброс завершит активные сессии"
+                    aria-haspopup="dialog"
+                    disabled={busy || passwordLinkBusy}
+                    onclick={openPasswordReset}
+                  >
+                    Сброс завершит активные сессии
+                  </button>
+                {:else}
+                  Сброс завершит активные сессии
+                {/if}
+              </span>
             </div>
             {#if card.can.revoke_sessions}
               <div class="row">
                 <span class="row-label">Сессии</span>
-                <span class="row-value">Завершить все сессии клиента</span>
-                <button
-                  type="button"
-                  class="icon-btn"
-                  title="Завершить все сессии"
-                  aria-label="Завершить все сессии"
-                  disabled={busy}
-                  onclick={() => {
-                    actionError = '';
-                    sessionsConfirmOpen = true;
-                  }}
-                >
-                  <Icon name="logout" size={16} />
-                </button>
+                <span class="row-value">
+                  <button
+                    type="button"
+                    class="credential-link"
+                    title="Завершить все сессии"
+                    aria-label="Завершить все сессии клиента"
+                    aria-haspopup="dialog"
+                    disabled={busy || sessionsBusy}
+                    onclick={openRevokeSessions}
+                  >
+                    Завершить все сессии клиента
+                  </button>
+                </span>
               </div>
             {/if}
           </div>
@@ -2348,7 +2545,21 @@
             <div class="manager-row">
               {#if card.manager}
                 <div class="manager-box">
-                  <a class="manager-name link" href={`#/users/${card.manager.id}`}>{card.manager.name}</a>
+                  {#if card.can.assign}
+                    <button
+                      type="button"
+                      class="manager-name manager-link"
+                      title="Изменить менеджера"
+                      aria-label={`Изменить менеджера. Текущий менеджер: ${card.manager.name}`}
+                      aria-haspopup="dialog"
+                      disabled={busy || managerBusy}
+                      onclick={openAssign}
+                    >
+                      {card.manager.name}
+                    </button>
+                  {:else}
+                    <a class="manager-name link" href={`#/users/${card.manager.id}`}>{card.manager.name}</a>
+                  {/if}
                   {#if card.manager.assigned_at}
                     <span class="mini-sub">с {formatDate(card.manager.assigned_at)}</span>
                   {/if}
@@ -2361,22 +2572,20 @@
                     </span>
                   {/if}
                 </div>
+              {:else if card.can.assign}
+                <button
+                  type="button"
+                  class="manager-link"
+                  title="Изменить менеджера"
+                  aria-label="Изменить менеджера. Менеджер не назначен"
+                  aria-haspopup="dialog"
+                  disabled={busy || managerBusy}
+                  onclick={openAssign}
+                >
+                  Менеджер не назначен
+                </button>
               {:else}
                 <p class="empty">Менеджер не назначен</p>
-              {/if}
-              {#if card.can.assign}
-                <div class="manager-actions">
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    title="Редактировать менеджера"
-                    aria-label="Редактировать менеджера"
-                    disabled={busy}
-                    onclick={openAssign}
-                  >
-                    <Icon name="edit" size={16} />
-                  </button>
-                </div>
               {/if}
             </div>
             {#if card.can.claim}
@@ -2395,7 +2604,7 @@
         <div class="account-main">
           <div class="card">
             <div class="card-head">
-              <h2>История изменений</h2>
+              <h2>История клиента</h2>
             </div>
             {#if accountHistory.length === 0}
               <p class="empty">Событий пока нет</p>
@@ -2475,175 +2684,275 @@
       </div>
     </Modal>
 
-    <Modal open={photoOpen} title="Фото клиента" announcement={actionError} onclose={() => (photoOpen = false)}>
-      <div class="form">
-        <div class="photo-preview">
-          {#if avatarUrl}
-            <img src={avatarUrl} alt={`Фото: ${displayName}`} />
-          {:else}
-            <Icon name="camera" size={30} />
-          {/if}
-        </div>
+    <Modal
+      open={photoOpen}
+      title="Фото клиента"
+      announcement={actionError}
+      persistent={avatarBusy}
+      closeButton={!avatarBusy}
+      onclose={closePhoto}
+    >
+      <form class="form photo-form" novalidate aria-busy={avatarBusy ? 'true' : undefined}>
+        <button
+          type="button"
+          class="photo-dropzone"
+          class:is-dragging={isDragging}
+          class:has-photo={avatarUrl !== ''}
+          aria-label={avatarUrl ? 'Перетащите новое фото сюда или нажмите, чтобы заменить фото' : 'Перетащите фото сюда или нажмите, чтобы выбрать фото'}
+          aria-describedby="client-avatar-hint"
+          aria-busy={avatarBusy ? 'true' : undefined}
+          aria-disabled={avatarBusy ? 'true' : undefined}
+          disabled={avatarBusy}
+          onclick={() => avatarInput?.click()}
+          onkeydown={onPhotoDropzoneKeydown}
+          ondragenter={onPhotoDragEnter}
+          ondragover={onPhotoDragOver}
+          ondragleave={onPhotoDragLeave}
+          ondrop={onPhotoDrop}
+        >
+          <span class="photo-preview" aria-live="polite">
+            {#if avatarUrl}
+              <img src={avatarUrl} alt={`Фото: ${displayName}`} />
+            {:else}
+              <Icon name="camera" size={30} />
+            {/if}
+            {#if avatarBusy}<span class="photo-busy" role="status"><Spinner size={22} />Обрабатываем фото…</span>{/if}
+          </span>
+          <span class="photo-dropzone-title">
+            {isDragging ? 'Отпустите фото, чтобы загрузить' : avatarUrl ? 'Перетащите новое фото или нажмите' : 'Перетащите фото сюда или нажмите'}
+          </span>
+          <span class="field-hint" id="client-avatar-hint">JPG, PNG, WEBP. Один файл. Можно выбрать файл.</span>
+        </button>
+
         <input
+          id="client-avatar-file"
           bind:this={avatarInput}
           class="avatar-input"
           type="file"
+          name="avatar"
           accept=".jpg,.jpeg,.png,.webp"
-          onchange={(event) => void onAvatarSelected(event)}
           disabled={avatarBusy}
+          onchange={(event) => void onAvatarSelected(event)}
         />
+
+        {#if actionError}
+          <div class="alert photo-error" role="alert">
+            <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
+            <span class="notify-text">{actionError}</span>
+          </div>
+        {/if}
+
         <div class="modal-actions">
-          <Button
-            variant="danger"
-            disabled={avatarBusy || !avatarUrl}
-            onclick={() => (photoDeleteConfirmOpen = true)}
-          >
-            Удалить фото
-          </Button>
-          <Button disabled={avatarBusy} onclick={() => avatarInput?.click()}>
-            {avatarUrl ? 'Заменить фото' : 'Загрузить фото'}
-          </Button>
+          <Button type="button" variant="ghost" disabled={avatarBusy} onclick={closePhoto}>Закрыть</Button>
+          {#if avatarUrl}
+            <Button
+              type="button"
+              variant="danger"
+              disabled={avatarBusy}
+              onclick={() => (photoDeleteConfirmOpen = true)}
+            >
+              Удалить фото
+            </Button>
+          {/if}
         </div>
-      </div>
+      </form>
     </Modal>
 
     <Modal
       open={photoDeleteConfirmOpen}
       title="Удалить фото?"
       announcement={actionError}
-      onclose={() => (photoDeleteConfirmOpen = false)}
+      persistent={avatarBusy}
+      closeButton={!avatarBusy}
+      onclose={closePhotoDelete}
     >
-      <div class="form">
+      <form class="form photo-delete-form" novalidate aria-busy={avatarBusy ? 'true' : undefined}>
         <p class="muted">Фото клиента будет удалено.</p>
+        {#if actionError}
+          <div class="alert photo-error" role="alert">
+            <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
+            <span class="notify-text">{actionError}</span>
+          </div>
+        {/if}
         <div class="modal-actions">
-          <Button variant="ghost" disabled={avatarBusy} onclick={() => (photoDeleteConfirmOpen = false)}>
+          <Button type="button" variant="ghost" disabled={avatarBusy} onclick={closePhotoDelete}>
             Отмена
           </Button>
-          <Button variant="danger" loading={avatarBusy} onclick={() => void removeClientAvatar()}>
+          <Button type="button" variant="danger" loading={avatarBusy} disabled={avatarBusy} onclick={() => void removeClientAvatar()}>
             Удалить
           </Button>
         </div>
-      </div>
+      </form>
     </Modal>
 
-    <Modal open={convertOpen} title="Сделать сотрудником" onclose={() => (convertOpen = false)}>
-      <p class="hint">
-        Учётная запись останется той же: ID, заявки, история и переписка сохранятся. Клиент
-        получит доступ к разделам персонала, а все активные сессии будут завершены.
-      </p>
-      <label class="edit-label">
-        <span>Роль</span>
-        <select bind:value={convertRole}>
-          <option value="10">{staffLevelTitle(10)}</option>
-          <option value="50">{staffLevelTitle(50)}</option>
-          <option value="90">{staffLevelTitle(90)}</option>
-        </select>
-      </label>
-      {#if convertLoading}
-        <div class="center"><Spinner size={22} /></div>
-      {:else if convertPreview}
-        {#if convertPreview.can}
-          <p class="hint">Связей, мешающих переводу, нет.</p>
-          {#if convertPreview.counts.stock_acl > 0 || convertPreview.counts.price_types > 0 || convertPreview.counts.drafts > 0}
-            <p class="hint">
-              Будет очищено: складской доступ — {convertPreview.counts.stock_acl}, типы цен —
-              {convertPreview.counts.price_types}, черновики — {convertPreview.counts.drafts}.
-            </p>
+    <Modal
+      open={convertOpen}
+      title="Изменить роль"
+      announcement={convertError}
+      persistent={convertSaving}
+      closeButton={!convertSaving}
+      onclose={closeConvert}
+    >
+      <form
+        class="form convert-form"
+        novalidate
+        aria-busy={convertSaving ? 'true' : undefined}
+        onsubmit={submitConvert}
+      >
+        <p class="hint" id="convert-warning">
+          Учётная запись останется той же: ID, заявки, история и переписка сохранятся.
+          Будет выдан доступ к разделам персонала, а все активные сессии будут завершены.
+        </p>
+
+        <p class="hint convert-current-role" id="convert-current-role">
+          Текущая роль: Клиент
+        </p>
+
+        <div class="field convert-new-role">
+          <label for="convert-role">Новая роль</label>
+          <select
+            id="convert-role"
+            name="new_role"
+            bind:value={convertRole}
+            required
+            autocomplete="off"
+            aria-describedby="convert-warning convert-current-role convert-role-help"
+            disabled={convertLoading || convertSaving}
+          >
+            <option value="10">Сотрудник</option>
+            <option value="50">{staffLevelTitle(50)}</option>
+            <option value="90">{staffLevelTitle(90)}</option>
+          </select>
+          <span class="field-hint" id="convert-role-help">Можно изменить позже в карточке сотрудника.</span>
+        </div>
+
+        {#if convertLoading}
+          <div class="center" role="status"><Spinner size={22} />Проверяем связи…</div>
+        {:else if convertPreview}
+          {#if convertPreview.can}
+            <p class="hint">Связей, мешающих переводу, нет.</p>
+            {#if convertPreview.counts.stock_acl > 0 || convertPreview.counts.price_types > 0 || convertPreview.counts.drafts > 0}
+              <p class="hint">
+                Будет очищено: складской доступ — {convertPreview.counts.stock_acl}, типы цен —
+                {convertPreview.counts.price_types}, черновики — {convertPreview.counts.drafts}.
+              </p>
+            {/if}
+          {:else}
+            <ul class="convert-blockers">
+              {#each convertPreview.blockers as blocker (blocker.code)}
+                <li>{blocker.message}</li>
+              {/each}
+            </ul>
           {/if}
-        {:else}
-          <ul class="convert-blockers">
-            {#each convertPreview.blockers as blocker (blocker.code)}
-              <li>{blocker.message}</li>
-            {/each}
-          </ul>
         {/if}
-      {/if}
-      {#if convertError}
-        <p class="form-error">{convertError}</p>
-      {/if}
-      <div class="modal-actions">
-        <Button variant="ghost" disabled={convertSaving} onclick={() => (convertOpen = false)}>
-          Отмена
-        </Button>
-        <Button
-          loading={convertSaving}
-          disabled={convertLoading || convertPreview?.can !== true}
-          onclick={() => void confirmConvert()}
-        >
-          Сделать сотрудником
-        </Button>
-      </div>
+
+        {#if convertError}
+          <div class="alert convert-error" role="alert">
+            <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
+            <span class="notify-text">{convertError}</span>
+          </div>
+        {/if}
+
+        <div class="modal-actions">
+          <Button type="button" variant="ghost" disabled={convertSaving} onclick={closeConvert}>
+            Отмена
+          </Button>
+          <Button
+            type="submit"
+            loading={convertSaving}
+            disabled={convertLoading || convertSaving || convertPreview?.can !== true}
+          >
+            Изменить роль
+          </Button>
+        </div>
+      </form>
     </Modal>
 
     <Modal
       open={sessionsConfirmOpen}
       title="Завершить все сессии?"
-      onclose={() => (sessionsConfirmOpen = false)}
+      announcement={actionError}
+      persistent={sessionsBusy}
+      closeButton={!sessionsBusy}
+      onclose={closeRevokeSessions}
     >
-      <p class="hint">
-        Все активные сессии клиента будут завершены. Для входа потребуется снова ввести логин и
-        пароль.
-      </p>
-      {#if actionError}
-        <div class="alert" role="alert">
-          <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
-          <span class="notify-text">{actionError}</span>
+      <form class="form sessions-form" novalidate aria-busy={sessionsBusy ? 'true' : undefined} onsubmit={submitRevokeSessions}>
+        <p class="hint" id="sessions-warning">
+          Все активные сессии клиента будут завершены. Для входа потребуется снова ввести логин и
+          пароль.
+        </p>
+        {#if actionError}
+          <div class="alert sessions-error" role="alert">
+            <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
+            <span class="notify-text">{actionError}</span>
+          </div>
+        {/if}
+        <div class="modal-actions">
+          <Button type="button" variant="ghost" disabled={sessionsBusy} onclick={closeRevokeSessions}>
+            Отмена
+          </Button>
+          <Button type="submit" loading={sessionsBusy} disabled={sessionsBusy}>
+            Завершить все сессии
+          </Button>
         </div>
-      {/if}
-      <div class="modal-actions">
-        <Button variant="ghost" disabled={sessionsBusy} onclick={() => (sessionsConfirmOpen = false)}>
-          Отмена
-        </Button>
-        <Button loading={sessionsBusy} onclick={() => void confirmRevokeSessions()}>
-          Завершить сессии
-        </Button>
-      </div>
+      </form>
     </Modal>
 
-    <Modal open={passwordConfirmOpen} title="Сбросить пароль?" onclose={() => (passwordConfirmOpen = false)}>
-      <p class="hint">
-        Текущий пароль перестанет действовать, все сеансы клиента будут завершены. Новый пароль
-        будет показан один раз — сохраните его и передайте клиенту.
-      </p>
-      {#if card.client.email && appSettings.mailConfigured && auth.can('mail.recovery')}
-        <p class="hint">
-          Или отправьте клиенту ссылку для самостоятельной смены пароля на {card.client.email}.
+    <Modal
+      open={passwordConfirmOpen}
+      title="Сбросить пароль?"
+      announcement={actionError}
+      persistent={busy || passwordLinkBusy}
+      closeButton={!(busy || passwordLinkBusy)}
+      onclose={closePasswordReset}
+    >
+      <form
+        class="form password-reset-form"
+        novalidate
+        aria-busy={(busy || passwordLinkBusy) ? 'true' : undefined}
+      >
+        <p class="hint" id="password-reset-warning">
+          Текущий пароль перестанет действовать, все сеансы клиента будут завершены. Новый пароль
+          будет показан один раз — сохраните его и передайте клиенту.
         </p>
-      {/if}
-
-      {#if actionError}
-        <div class="alert" role="alert">
-          <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
-          <span class="notify-text">{actionError}</span>
-        </div>
-      {/if}
-
-      <div class="modal-actions">
-        <Button
-          variant="ghost"
-          disabled={busy || passwordLinkBusy}
-          onclick={() => (passwordConfirmOpen = false)}
-        >
-          Отмена
-        </Button>
         {#if card.client.email && appSettings.mailConfigured && auth.can('mail.recovery')}
-          <Button
-            variant="ghost"
-            loading={passwordLinkBusy}
-            disabled={busy}
-            onclick={() => void confirmPasswordLink()}
-          >
-            Отправить ссылку
-          </Button>
+          <p class="hint">
+            Или отправьте клиенту ссылку для самостоятельной смены пароля на {card.client.email}.
+          </p>
         {/if}
-        <Button
-          loading={busy}
-          disabled={passwordLinkBusy}
-          onclick={() => void confirmPasswordReset()}
-        >
-          Сбросить пароль
-        </Button>
-      </div>
+
+        {#if actionError}
+          <div class="alert password-reset-error" role="alert">
+            <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
+            <span class="notify-text">{actionError}</span>
+          </div>
+        {/if}
+
+        <div class="modal-actions">
+          <Button type="button" variant="ghost" disabled={busy || passwordLinkBusy} onclick={closePasswordReset}>
+            Отмена
+          </Button>
+          {#if card.client.email && appSettings.mailConfigured && auth.can('mail.recovery')}
+            <Button
+              type="button"
+              variant="ghost"
+              loading={passwordLinkBusy}
+              disabled={busy || passwordLinkBusy}
+              onclick={() => void confirmPasswordLink()}
+            >
+              Отправить ссылку
+            </Button>
+          {/if}
+          <Button
+            type="button"
+            loading={busy}
+            disabled={busy || passwordLinkBusy}
+            onclick={() => void confirmPasswordReset()}
+          >
+            Сбросить пароль
+          </Button>
+        </div>
+      </form>
     </Modal>
 
     <Modal
@@ -2767,54 +3076,6 @@
     />
 
     <Modal
-      open={interestsOpen}
-      title="Целевой интерес к номенклатуре"
-      wide
-      onclose={() => (interestsOpen = false)}
-    >
-      <p class="hint">Что клиент заказывал — для будущих целевых продаж (без отменённых заявок)</p>
-
-      <div class="block-toolbar">
-        <div class="search">
-          <SearchInput
-            bind:value={interestsInput}
-            historyKey="client-interests"
-            placeholder="Поиск номенклатуры"
-          />
-        </div>
-
-        <button
-          type="button"
-          class="toolbar-btn"
-          class:active={interestsActiveFilters > 0}
-          title="Фильтры"
-          aria-label={interestsActiveFilters > 0
-            ? `Фильтры, активно: ${interestsActiveFilters}`
-            : 'Фильтры'}
-          onclick={openInterestsFilters}
-        >
-          <Icon name="filter" size={16} />
-          {#if interestsActiveFilters > 0}
-            <span class="filter-badge">{interestsActiveFilters}</span>
-          {/if}
-        </button>
-
-        <button
-          type="button"
-          class="toolbar-btn"
-          class:active={interestsSort !== 'qty_desc'}
-          title="Сортировка"
-          aria-label="Сортировка"
-          onclick={openInterestsSort}
-        >
-          <Icon name="sort" size={16} />
-        </button>
-      </div>
-
-      {@render interestsResults()}
-    </Modal>
-
-    <Modal
       open={interestsFiltersOpen}
       title="Фильтры"
       onclose={() => (interestsFiltersOpen = false)}
@@ -2907,20 +3168,17 @@
           </div>
         {/if}
 
-        <label class="field">
-          <span>Тип клиента</span>
-          <select
-            name="client_type"
-            bind:value={profileDraft.client_type}
-            disabled={profileBusy}
-            required
-            autocomplete="off"
-          >
-            {#each CLIENT_TYPES as option (option.value)}
-              <option value={option.value}>{option.label}</option>
-            {/each}
-          </select>
-        </label>
+        <Select
+          label="Тип клиента"
+          bind:value={profileDraft.client_type}
+          name="client_type"
+          id="profile-client-type"
+          disabled={profileBusy}
+        >
+          {#each CLIENT_TYPES as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </Select>
 
         {#each modalGroups as group (group.title)}
           <section class="profile-group" aria-labelledby={`profile-group-${group.title}`}>
@@ -2997,97 +3255,153 @@
       </div>
     </Modal>
 
-    <Modal open={loginOpen} title="Изменить логин" onclose={() => (loginOpen = false)}>
-      <div class="form">
-        <label class="edit-label">
-          <span>Новый логин</span>
+    <Modal
+      open={loginOpen}
+      title="Изменить логин"
+      announcement={actionError}
+      persistent={loginBusy}
+      closeButton={!loginBusy}
+      onclose={closeLoginEdit}
+    >
+      <form class="form login-form" novalidate aria-busy={loginBusy ? 'true' : undefined} onsubmit={submitLogin}>
+        <div class="field">
+          <label for="login-new">Новый логин</label>
           <input
+            id="login-new"
+            name="login"
+            type="text"
             bind:value={loginForm.login}
+            minlength="3"
             maxlength="64"
+            required
+            pattern="[A-Za-z0-9][A-Za-z0-9._@-]{'{2,63}'}"
             autocomplete="off"
             autocapitalize="off"
             spellcheck="false"
+            disabled={loginBusy}
+            aria-describedby="login-help"
+            aria-invalid={!isValidLogin(loginForm.login.trim()) ? 'true' : undefined}
           />
-        </label>
-      </div>
-      <p class="hint">
-        Логин — 3–64 символа: латиница, цифры, точка, дефис, подчёркивание или @. Все активные
-        сеансы клиента будут завершены.
-      </p>
-
-      {#if actionError}
-        <div class="alert" role="alert">
-          <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
-          <span>{actionError}</span>
+          <span class="field-hint" id="login-help">
+            Логин — 3–64 символа: латиница, цифры, точка, дефис, подчёркивание или @. Все активные
+            сеансы клиента будут завершены.
+          </span>
         </div>
-      {/if}
 
-      <div class="modal-actions">
-        <Button variant="ghost" disabled={loginBusy} onclick={() => (loginOpen = false)}>Отмена</Button>
-        <Button
-          loading={loginBusy}
-          disabled={!isValidLogin(loginForm.login.trim())
-            || loginForm.login.trim().toLowerCase() === card.client.login.toLowerCase()}
-          onclick={() => void saveLogin()}
-        >
-          Сохранить
-        </Button>
-      </div>
+        {#if actionError}
+          <div class="alert login-error" role="alert">
+            <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
+            <span class="notify-text">{actionError}</span>
+          </div>
+        {/if}
+
+        <div class="modal-actions">
+          <Button type="button" variant="ghost" disabled={loginBusy} onclick={closeLoginEdit}>Отмена</Button>
+          <Button
+            type="submit"
+            loading={loginBusy}
+            disabled={loginBusy || !isValidLogin(loginForm.login.trim())
+              || loginForm.login.trim().toLowerCase() === card.client.login.toLowerCase()}
+          >
+            Сохранить
+          </Button>
+        </div>
+      </form>
     </Modal>
 
     <Modal
       open={statusEditOpen}
       title="Изменить статус"
       announcement={actionError}
-      onclose={() => (statusEditOpen = false)}
+      persistent={statusBusy}
+      closeButton={!statusBusy}
+      onclose={closeStatusEdit}
     >
-      <div class="form">
+      <form
+        class="form status-form"
+        novalidate
+        aria-busy={statusBusy ? 'true' : undefined}
+        onsubmit={submitStatus}
+      >
         {#if actionError}
-          <div class="alert">
+          <div class="alert status-error" role="alert">
             <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
             <span class="notify-text">{actionError}</span>
           </div>
         {/if}
 
-        <div class="field">
-          <span>Статус</span>
-          <div class="radio-list">
+        <fieldset class="status-fieldset" aria-labelledby="status-modal-label">
+          <legend class="field-label" id="status-modal-label">Статус</legend>
+          <div class="radio-list" role="radiogroup" aria-labelledby="status-modal-label">
             <label class="radio">
-              <input type="radio" bind:group={statusDraft} value="active" disabled={statusBusy} />
+              <input
+                type="radio"
+                name="status"
+                value="active"
+                bind:group={statusDraft}
+                disabled={statusBusy}
+                required
+              />
               <span>Активен</span>
             </label>
             <label class="radio">
-              <input type="radio" bind:group={statusDraft} value="blocked" disabled={statusBusy} />
+              <input
+                type="radio"
+                name="status"
+                value="blocked"
+                bind:group={statusDraft}
+                disabled={statusBusy}
+                required
+              />
               <span>Заблокирован</span>
             </label>
           </div>
-        </div>
+        </fieldset>
 
-        <label class="field">
-          <span>Комментарий</span>
+        <div class="field">
+          <label for="status-comment">Комментарий</label>
           <textarea
+            id="status-comment"
+            name="status_comment"
             bind:value={statusComment}
-            rows="2"
+            rows="3"
             maxlength="500"
-            aria-label="Комментарий к изменению статуса"
-            placeholder="Не обязательно"
+            autocomplete="off"
+            aria-describedby="status-comment-hint"
+            placeholder="Необязательно"
+            disabled={statusBusy}
           ></textarea>
-        </label>
+          <span class="field-hint" id="status-comment-hint">Необязательно. До 500 символов.</span>
+        </div>
 
         <div class="modal-actions">
-          <Button variant="ghost" disabled={statusBusy} onclick={() => (statusEditOpen = false)}>
+          <Button type="button" variant="ghost" disabled={statusBusy} onclick={closeStatusEdit}>
             Отмена
           </Button>
-          <Button loading={statusBusy} onclick={() => void saveStatus()}>Сохранить</Button>
+          <Button type="submit" loading={statusBusy}>Сохранить</Button>
         </div>
-      </div>
+      </form>
     </Modal>
 
-    <Modal open={managerOpen} title="Назначить менеджера" onclose={() => (managerOpen = false)}>
-      <div class="form">
-        <label class="edit-label">
-          <span>Сотрудник</span>
-          <select bind:value={managerForm.manager_id}>
+    <Modal
+      open={managerOpen}
+      title="Изменить менеджера"
+      announcement={actionError}
+      persistent={managerBusy}
+      closeButton={!managerBusy}
+      onclose={closeAssign}
+    >
+      <form class="form manager-form" novalidate aria-busy={managerBusy ? 'true' : undefined} onsubmit={submitAssign}>
+        <div class="field">
+          <label for="manager-select">Ответственный менеджер</label>
+          <select
+            id="manager-select"
+            name="manager_id"
+            bind:value={managerForm.manager_id}
+            autocomplete="off"
+            aria-describedby="manager-help"
+            disabled={managerBusy}
+          >
             <option value="">— без менеджера —</option>
             {#each managers as manager (manager.id)}
               <option value={String(manager.id)}>
@@ -3095,34 +3409,45 @@
               </option>
             {/each}
           </select>
-        </label>
+          <span class="field-hint" id="manager-help">Можно снять ответственность выбором «— без менеджера —».</span>
+        </div>
+
         {#if managerCommentOpen}
-          <label class="edit-label">
-            <span>Комментарий</span>
-            <input bind:value={managerForm.comment} placeholder="Например: закрепляю за собой" maxlength="500" />
-          </label>
+          <div class="field">
+            <label for="manager-comment">Комментарий</label>
+            <input
+              id="manager-comment"
+              name="comment"
+              bind:value={managerForm.comment}
+              placeholder="Например: закрепляю за собой"
+              maxlength="500"
+              autocomplete="off"
+              disabled={managerBusy}
+            />
+          </div>
         {:else}
           <button
             type="button"
             class="link-btn manager-comment-toggle"
+            disabled={managerBusy}
             onclick={() => (managerCommentOpen = true)}
           >
             Добавить комментарий
           </button>
         {/if}
-      </div>
 
-      {#if actionError}
-        <div class="alert" role="alert">
-          <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
-          <span>{actionError}</span>
+        {#if actionError}
+          <div class="alert manager-error" role="alert">
+            <span class="alert-icon"><Icon name="close-circle" size={16} /></span>
+            <span class="notify-text">{actionError}</span>
+          </div>
+        {/if}
+
+        <div class="modal-actions">
+          <Button type="button" variant="ghost" disabled={managerBusy} onclick={closeAssign}>Отмена</Button>
+          <Button type="submit" loading={managerBusy} disabled={managerBusy}>Сохранить</Button>
         </div>
-      {/if}
-
-      <div class="modal-actions">
-        <Button variant="ghost" disabled={managerBusy} onclick={() => (managerOpen = false)}>Отмена</Button>
-        <Button loading={managerBusy} onclick={() => void saveAssign()}>Назначить</Button>
-      </div>
+      </form>
     </Modal>
 
   {/if}
@@ -3133,6 +3458,9 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+    width: 100%;
+    max-width: 1280px;
+    margin-inline: auto;
   }
 
   .head {
@@ -3152,14 +3480,18 @@
 
   .alert,
   .notice {
+    position: relative;
+    z-index: 45;
     display: flex;
-    align-items: flex-start;
-    gap: var(--space-2);
-    padding: 8px 12px;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 12px 14px;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--font-md);
+    font-weight: 500;
   }
 
   .alert {
@@ -3180,14 +3512,12 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    flex: 0 0 auto;
     width: 24px;
     height: 24px;
-    margin: -2px -4px -2px 0;
+    margin-left: auto;
     padding: 0;
     border: none;
-    border-radius: var(--radius-sm);
-    background: transparent;
+    background: none;
     color: var(--muted);
     cursor: pointer;
   }
@@ -3208,40 +3538,166 @@
     border-radius: var(--radius-sm);
     background: var(--danger-bg);
     color: var(--error-text);
-    font-size: 13px;
+    font-size: var(--font-sm);
+  }
+
+  .alert-icon,
+  .notice-icon {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-pill);
   }
 
   .alert-icon {
-    display: inline-flex;
-    flex: 0 0 auto;
-    margin-top: 2px;
     color: var(--danger);
   }
 
   .notice-icon {
-    display: inline-flex;
-    flex: 0 0 auto;
-    margin-top: 2px;
     color: var(--success);
   }
 
   .hint {
     margin: 0 0 var(--space-3);
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .form-error {
     margin: var(--space-2) 0 0;
     color: var(--danger);
-    font-size: 13px;
+    font-size: var(--font-sm);
+  }
+
+  .credential-link {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .credential-link:hover:not(:disabled),
+  .credential-link:focus-visible {
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    outline: none;
+  }
+
+  .credential-link:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  .login-form input {
+    width: 100%;
+    min-height: 44px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+  }
+
+  .login-form input:focus {
+    border-color: var(--primary-border);
+    box-shadow: inset 0 0 0 2px var(--focus-soft);
+    outline: none;
+  }
+
+  .login-form input[aria-invalid='true'] {
+    border-color: var(--danger);
+  }
+
+  .login-form input:disabled {
+    background: var(--fill-tertiary);
+    color: var(--text-description);
+    cursor: not-allowed;
+  }
+
+  .login-error,
+  .password-reset-error,
+  .sessions-error {
+    margin-top: var(--space-3);
+  }
+
+  .convert-link {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .convert-link:hover:not(:disabled),
+  .convert-link:focus-visible {
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    outline: none;
+  }
+
+  .convert-link:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  .convert-current-role {
+    padding-top: var(--space-1);
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  .convert-new-role {
+    margin-top: var(--space-3);
+  }
+
+  .convert-form select {
+    width: 100%;
+    min-height: 44px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+  }
+
+  .convert-form select:focus {
+    border-color: var(--primary-border);
+    box-shadow: inset 0 0 0 2px var(--focus-soft);
+    outline: none;
+  }
+
+  .convert-form select:disabled {
+    background: var(--fill-tertiary);
+    color: var(--text-description);
+    cursor: not-allowed;
+  }
+
+  .convert-error {
+    margin-top: var(--space-3);
   }
 
   .convert-blockers {
     margin: var(--space-2) 0 0;
     padding-left: 18px;
     color: var(--danger);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .table-scroll {
@@ -3282,7 +3738,7 @@
     gap: var(--space-2);
     padding: 8px 0;
     border-bottom: 1px solid var(--border);
-    font-size: 13px;
+    font-size: var(--font-sm);
     align-items: center;
   }
 
@@ -3296,7 +3752,7 @@
 
   .interests .tr.th {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     border-bottom-width: 2px;
   }
 
@@ -3323,31 +3779,11 @@
   .edit-label {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    font-size: 13px;
+    gap: var(--space-1);
+    font-size: var(--font-sm);
     color: var(--muted);
   }
 
-  .edit-label input {
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    font: inherit;
-    color: var(--text);
-  }
-
-  .edit-label select {
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    font: inherit;
-    color: var(--text);
-  }
-
-  .edit-label input:focus,
-  .edit-label select:focus,
   .edit-label textarea:focus {
     outline: none;
     border-color: var(--primary);
@@ -3372,13 +3808,110 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 14px;
+    font-size: var(--font-md);
     color: var(--text);
     cursor: pointer;
   }
 
+  .status-fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .field-label {
+    color: var(--text-description);
+    font-size: var(--font-md);
+  }
+
+  .status-form textarea {
+    width: 100%;
+    min-height: 44px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    resize: vertical;
+  }
+
+  .status-form textarea:focus {
+    border-color: var(--primary-border);
+    box-shadow: inset 0 0 0 2px var(--focus-soft);
+    outline: none;
+  }
+
+  .status-form textarea:disabled {
+    background: var(--fill-tertiary);
+    color: var(--text-description);
+    cursor: not-allowed;
+  }
+
+  .status-error {
+    margin-bottom: var(--space-3);
+  }
+
   .manager-name {
     font-weight: 500;
+  }
+
+  .manager-link {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .manager-link:hover:not(:disabled),
+  .manager-link:focus-visible {
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    outline: none;
+  }
+
+  .manager-link:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  .manager-form select,
+  .manager-form input {
+    width: 100%;
+    min-height: 44px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+  }
+
+  .manager-form select:focus,
+  .manager-form input:focus {
+    border-color: var(--primary-border);
+    box-shadow: inset 0 0 0 2px var(--focus-soft);
+    outline: none;
+  }
+
+  .manager-form select:disabled,
+  .manager-form input:disabled {
+    background: var(--fill-tertiary);
+    color: var(--text-description);
+    cursor: not-allowed;
+  }
+
+  .manager-error {
+    margin-top: var(--space-3);
   }
 
   .transfer {
@@ -3392,7 +3925,7 @@
     border-left: 3px solid var(--muted);
     border-radius: var(--radius-md);
     background: var(--surface);
-    font-size: 14px;
+    font-size: var(--font-md);
   }
 
   .transfer.incoming {
@@ -3409,12 +3942,12 @@
 
   .transfer-comment {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .transfer-note {
     color: var(--primary);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .transfer-actions {
@@ -3435,6 +3968,24 @@
     flex-wrap: wrap;
     gap: var(--space-2);
     margin-left: auto;
+  }
+
+  /* Футер модалок с длинными формами (профиль, статус) прилипает к низу скролл-контейнера,
+     чтобы кнопки «Отмена»/«Сохранить» не уходили при прокрутке вниз. */
+  .profile-form .modal-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+    padding-top: var(--space-2);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--border-secondary);
+    background: var(--surface);
   }
 
 
@@ -3478,15 +4029,43 @@
   }
 
   .state {
-    font-size: 12px;
+    font-size: var(--font-xs);
     padding: 3px 10px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     border: 1px solid transparent;
     color: var(--muted);
   }
 
   .state.on {
     color: var(--success-text);
+  }
+
+  .state-button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
+  }
+
+  .state-button:hover:not(:disabled),
+  .state-button:focus-visible {
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+
+  .state-button:focus-visible {
+    outline: none;
+  }
+
+  .state-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
   }
 
   .contacts {
@@ -3497,13 +4076,13 @@
   }
 
   .contacts dt {
-    font-size: 12px;
+    font-size: var(--font-xs);
     color: var(--muted);
   }
 
   .contacts dd {
     margin: 2px 0 0;
-    font-size: 14px;
+    font-size: var(--font-md);
   }
 
 
@@ -3526,8 +4105,19 @@
     background: color-mix(in srgb, var(--primary) 12%, var(--surface));
     color: var(--primary);
     font-family: inherit;
-    font-size: 18px;
+    font-size: var(--font-lg);
     font-weight: 600;
+    aspect-ratio: 1;
+  }
+
+  .avatar img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: cover;
+    object-position: center;
   }
 
 
@@ -3605,6 +4195,7 @@
   }
 
   .photo-preview {
+    position: relative;
     display: grid;
     place-items: center;
     width: 120px;
@@ -3617,9 +4208,71 @@
   }
 
   .photo-preview img {
+    display: block;
     width: 100%;
     height: 100%;
+    max-width: 100%;
+    max-height: 100%;
     object-fit: cover;
+    object-position: center;
+  }
+
+  .photo-form {
+    gap: var(--space-3);
+  }
+
+  .photo-dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: 220px;
+    padding: var(--space-5);
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-md);
+    background: var(--fill-tertiary);
+    color: var(--text);
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .photo-dropzone:hover:not(:disabled),
+  .photo-dropzone:focus-visible,
+  .photo-dropzone.is-dragging {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+    outline: none;
+  }
+
+  .photo-dropzone.is-dragging {
+    border-style: solid;
+  }
+
+  .photo-dropzone:disabled {
+    cursor: not-allowed;
+    opacity: 0.75;
+  }
+
+  .photo-dropzone-title {
+    font-weight: 500;
+  }
+
+  .photo-busy {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    gap: var(--space-1);
+    background: color-mix(in srgb, var(--surface) 86%, transparent);
+    color: var(--text);
+    font-size: var(--font-sm);
+  }
+
+  .photo-error {
+    margin: 0;
   }
 
   .card-head {
@@ -3670,7 +4323,7 @@
     border: none;
     background: none;
     font: inherit;
-    font-size: 13px;
+    font-size: var(--font-sm);
     color: var(--primary);
     cursor: pointer;
   }
@@ -3684,7 +4337,7 @@
   }
 
   .mini-sub {
-    font-size: 12px;
+    font-size: var(--font-xs);
     color: var(--muted);
   }
 
@@ -3711,7 +4364,7 @@
     align-items: center;
     flex-wrap: wrap;
     gap: var(--space-2);
-    font-size: 14px;
+    font-size: var(--font-md);
   }
 
   .contacts.compact {
@@ -3761,12 +4414,10 @@
   .account-events {
     list-style: none;
     margin: 0;
-    padding: 0 var(--space-2) 0 0;
+    padding: 0;
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    max-height: min(360px, 50vh);
-    overflow-y: auto;
   }
 
   .account-events li {
@@ -3802,17 +4453,17 @@
   }
 
   .account-events .event {
-    font-size: 14px;
+    font-size: var(--font-md);
     font-weight: 500;
   }
 
   .account-events .when {
-    font-size: 12px;
+    font-size: var(--font-xs);
     color: var(--muted);
   }
 
   .account-events .comment {
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .account-actions {
@@ -3836,7 +4487,7 @@
 
   .field-group-title {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     font-weight: 600;
     letter-spacing: 0.02em;
     text-transform: uppercase;
@@ -3845,6 +4496,12 @@
   .rows {
     display: flex;
     flex-direction: column;
+  }
+
+  .rows .row {
+    min-height: 61px;
+    line-height: 18px;
+    box-sizing: border-box;
   }
 
   .row {
@@ -3862,7 +4519,7 @@
 
   .row-label {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .row-value {
@@ -3880,7 +4537,7 @@
     padding: 3px 10px;
     border-radius: var(--radius-sm);
     background: var(--bg);
-    font-size: 14px;
+    font-size: var(--font-md);
     font-weight: 500;
     overflow-wrap: anywhere;
   }
@@ -3891,7 +4548,7 @@
     border-radius: var(--radius-sm);
     background: var(--surface);
     font: inherit;
-    font-size: 12px;
+    font-size: var(--font-xs);
     color: var(--text);
     cursor: pointer;
   }
@@ -3909,7 +4566,7 @@
   }
 
   .edit-label textarea {
-    padding: 8px 10px;
+    padding: var(--space-2) var(--space-3);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--surface);
@@ -3920,17 +4577,17 @@
 
   .event {
     font-weight: 500;
-    font-size: 14px;
+    font-size: var(--font-md);
   }
 
   .when {
-    font-size: 12px;
+    font-size: var(--font-xs);
     color: var(--muted);
   }
 
   .comment {
     margin-top: 2px;
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .requests-layout {
@@ -3985,10 +4642,10 @@
     min-width: 16px;
     height: 16px;
     padding: 0 4px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--primary);
     color: var(--on-primary);
-    font-size: 10px;
+    font-size: var(--font-xs);
     font-weight: 600;
     line-height: 1;
   }
@@ -4006,7 +4663,7 @@
   }
 
   .filter-group-label {
-    font-size: 13px;
+    font-size: var(--font-sm);
     color: var(--muted);
   }
 
@@ -4019,10 +4676,10 @@
   .filter-chip {
     padding: 5px 10px;
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--surface);
     font: inherit;
-    font-size: 13px;
+    font-size: var(--font-sm);
     color: var(--text);
     cursor: pointer;
   }
@@ -4049,7 +4706,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    font-size: 13px;
+    font-size: var(--font-sm);
     color: var(--muted);
   }
 
@@ -4064,7 +4721,7 @@
 
   .sort-hint {
     margin: 0 0 var(--space-3);
-    font-size: 13px;
+    font-size: var(--font-sm);
     color: var(--muted);
   }
 
@@ -4076,18 +4733,21 @@
     padding-right: var(--space-2);
   }
 
-  .interest-preview {
-    max-height: min(320px, 38vh);
-  }
-
   .history-row {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-height: 44px;
     padding: var(--space-3) 0;
     border-bottom: 1px solid var(--border-secondary);
     color: inherit;
     text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .history-row:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   .history-row:first-child {
@@ -4111,13 +4771,13 @@
   }
 
   .history-number {
-    font-size: 13px;
+    font-size: var(--font-sm);
     font-weight: 600;
   }
 
   .history-date {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
     white-space: nowrap;
   }
 
@@ -4125,7 +4785,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 14px;
+    font-size: var(--font-md);
   }
 
   .history-meta {
@@ -4133,7 +4793,7 @@
     align-items: center;
     gap: 6px;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
   }
 
   .requests {
@@ -4164,7 +4824,14 @@
 
   .draft-meta {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-xs);
+  }
+
+  .drafts-error {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
   }
 
   .line {
@@ -4175,17 +4842,17 @@
   }
 
   .number {
-    font-size: 13px;
+    font-size: var(--font-sm);
     color: var(--muted);
   }
 
   .overdue {
-    font-size: 12px;
+    font-size: var(--font-xs);
     color: var(--warning-text);
   }
 
   .subject {
-    font-size: 14px;
+    font-size: var(--font-md);
     font-weight: 500;
   }
 
@@ -4283,7 +4950,7 @@
     .interests .tr > span:nth-child(2) {
       flex: 1 1 100%;
       color: var(--text-description);
-      font-size: 12px;
+      font-size: var(--font-xs);
     }
 
     .interests .tr > span:nth-child(2)::before {
@@ -4303,7 +4970,7 @@
     .interests .tr > span:nth-child(5) {
       margin-left: auto;
       color: var(--text-description);
-      font-size: 12px;
+      font-size: var(--font-xs);
     }
 
     .notify-close,

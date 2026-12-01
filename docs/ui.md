@@ -217,14 +217,24 @@
   `toolbar-avatar` ≥44 px на `pointer:coarse`.
 
 - Порядок в меню: «Назад к списку» → разделы → действия. Разделы «Профиль», «Заявки»,
-  «Доступ и безопасность», «Ответственный менеджер», «Черновики заявок», «Интересы к товарам»
-  и «История изменений» — radio-пункты меню со счётчиками заявок и черновиков;
-  «Профиль» — первым, «История изменений» — последним разделом. По умолчанию открывается «Профиль» (если недоступен —
+  «Доступ и безопасность», «Ответственный менеджер», «Черновики заявок» (`canOpenDrafts` требует `clientDrafts.length > 0`
+  или `draftsError`, скрыт при пустых `listDrafts`, `menuitem` скрыт `draftsLoading`, `count` = длина), «Часто заказываемые товары»
+  и «История клиента» — radio-пункты меню со счётчиками заявок и черновиков;
+  «Профиль» — первым, «История клиента» — последним разделом. `История клиента` `.account-events`
+  не имеет `max-height`/`overflow-y`, прокрутка общая со страницей. `Часто заказываемые товары`
+  — полный список в самой вкладке: `block-toolbar` (`SearchInput`, фильтры, сортировка) +
+  `{@render interestsResults()}` (таблица `.interests` в `.table-scroll`, пагинация); модалка и
+  превью больше не нужны. Общая прокрутка со страницей. По умолчанию открывается «Профиль» (если недоступен —
   автофолбэк на «Заявки»). В «Профиле» — только личные данные; «Доступ и безопасность»
   содержит блоки «Доступ к кабинету», «Логин и пароль» и «Доступные цены»; остальные блоки —
   отдельные вкладки. `?tab=requests|drafts|interests|account|access|manager|history`
   синхронизируется с URL, недоступная вкладка сбрасывается на «Заявки», данные вкладки
-  догружаются сразу.
+  догружаются сразу. `Черновики` `draftsLoading` + `Spinner`, `draftsError` + `role=alert` + `Повторить`
+  `loadClientDrafts`, `clientDraftsSeq`, `draftsLoading`/`draftsError`; `role=list`/`listitem`, `aria-label`,
+  `aria-describedby`, `focus-visible`, `overflow-wrap`, `Черновики` `returnTo`.
+  `Заявки` и `Часто заказываемые товары`: контейнеры вкладок `aria-busy` при `requestsLoading` /
+  `interestsLoading`, `Spinner`, `list-error` + `Повторить`, пустые состояния (`Заявок нет` / `Номенклатуры пока
+  нет` / `Ничего не найдено`); `Черновики` `returnTo`.
 - Личные данные редактируются в одной модалке «Редактировать профиль» (`size="lg"`):
   `<form class="form profile-form" novalidate>`, семантические секции с заголовками-разделителями
   (без рамок `fieldset`), тип клиента и поля текущего типа; имя и адрес — на всю ширину;
@@ -239,14 +249,54 @@
   «Доступ и безопасность»,
   «Фото» — по клику на аватар с подтверждением удаления в отдельной `Modal`.
   Комментарий для истории профиля — следующий этап.
-- В меню есть прямые пункты «Изменить профиль», «Изменить менеджера» и «Изменить статус»:
-  они открывают соответствующие модалки. «Изменить статус» — radio «Активен/Заблокирован»
-  и необязательный комментарий; при выборе текущего значения запрос не отправляется
-  («Изменений нет»). Отдельного пункта «Заблокировать/Разблокировать» нет. Пункт требует
-  `card.can.access` и блокируется в демо-режиме; ошибка видна внутри модалки.
-- Привилегированные действия (создать заявку, открыть чат, взять себе, подтвердить/отклонить
-  регистрацию, сделать сотрудником, сбросить пароль, завершить сессии) — отдельные пункты
-  того же меню с прежними проверками прав и `demoMode`.
+- В меню есть прямой пункт «Изменить профиль», открывающий соответствующую модалку.
+  Отдельного `menuitem` «Изменить менеджера» в `ToolbarMenu` нет; отдельного пункта «Изменить статус» тоже нет.
+  Во вкладке «Доступ и безопасность» поле «Состояние» не имеет иконки: текст «Активен» /
+  «Заблокирован» — `<button class="state-button">`, `aria-haspopup="dialog"`, открывает
+  `Изменить статус`. Модалка — `<form class="form status-form" novalidate>`, `submit`; semantic
+  `fieldset`+`legend` + `role="radiogroup"`, `name="status"`, `required`, `value`, `disabled`, no-op
+  «Активен/Заблокирован»; необязательный `label`-комментарий `name="status_comment"` `maxlength=500`
+  `aria-describedby`. При выборе текущего значения запрос не отправляется («Изменений нет»).
+  `announcement`, inline `role="alert"`, `aria-busy`, `persistent`, закрытие/отмена/`radio`/`textarea`
+  отключаются на сохранении. `Сохранить` `submit`, `Отмена` `button`. Отдельного пункта
+  «Заблокировать/Разблокировать» нет. Требуется `card.can.access`, `demoMode` блокирует,
+  `busy` не даёт повторно открыть; `saveStatus` повторно проверяет `can.access` + `demoMode`.
+- В блоке `Логин и пароль` нет иконок. `Логин`, `Сброс завершит активные сессии`, `Завершить все сессии клиента`
+  — `<button class="credential-link">`, `aria-haspopup="dialog"`, `disabled`, `44px`, без `.icon-btn`.
+  `Логин` открывает `Изменить логин`, `Пароль` — `Сбросить пароль?`, `Сессии` — `Завершить все сессии?`.
+  Дубли `menuitem` `Сбросить пароль`/`Завершить все сессии` в `ToolbarMenu` убраны.
+  `Изменить логин` — `<form class="form login-form" novalidate>`, `submit`, `label for`, `name="login"`, `required`,
+  `minlength=3`, `maxlength=64`, `pattern`, `autocomplete="off"`, `autocapitalize="off"`, `spellcheck=false`,
+  `aria-invalid`, `aria-describedby`, `disabled`; `announcement`, `role="alert"`, `aria-busy`, `persistent`, `closeButton`.
+  `saveLogin` повторно проверяет `card.can.access`/`demoMode`, `isValidLogin`, no-op `Изменений нет` без запроса.
+  `Сбросить пароль?` — `persistent`, `aria-busy`, `announcement`, `role="alert"`, no close on error; `confirmPasswordReset`
+  повторно проверяет `can.reset_password`, `reg_state=active`, `demoMode`, `busy`, `passwordLinkBusy`; `confirmPasswordLink`
+  дополнительно `email`, `appSettings.mailConfigured`, `auth.can('mail.recovery')`, `busy`, `passwordLinkBusy`.
+  `Новый пароль` `persistent`, `closeButton=false`, `announcement`, `role="alert"`, copy `type="button"`, `Готово`;
+  `Завершить все сессии?` — `form sessions-form`, `novalidate`, `submit`, `announcement`, `aria-busy`, `persistent`,
+  `closeButton`, `sessionsBusy`; `confirmRevokeSessions` повторно проверяет `can.revoke_sessions`, `demoMode`, `sessionsBusy`;
+  error не закрывает модалку.
+- На `Доступ и безопасность` нет отдельной строки `Роль`; `Учётная запись: Клиент` показывается
+  только при `canConvertToStaff`. Текст `Клиент` — `<button class="convert-link">`, без иконки,
+  `aria-haspopup="dialog"`, открывает `Изменить роль`; отдельного `menuitem` `Изменить роль`
+  в `ToolbarMenu` нет. `convertRole=10/50/90`. `Изменить роль` — `<form class="form convert-form" novalidate>`,
+  `submit`, сначала `Текущая роль: Клиент`, ниже `label for` + `select name="new_role"` `Новая роль`,
+  `required`, `autocomplete="off"`, `aria-describedby`, `disabled`;
+  `convertLoading`, `convertPreview.can`, `convertBlockers`, `convertError`, `role="alert"`, `announcement`;
+  `aria-busy`, `persistent`, закрытие/отмена/`select` отключаются на сохранении; `confirmConvert`
+  повторно проверяет `canConvertToStaff`, `convertPreview.can`, `convertLoading`, `convertSaving`.
+- `Ответственный менеджер`: иконка смены убрана; имя менеджера / `Менеджер не назначен` —
+  `<button class="manager-link">`, `aria-haspopup="dialog"`, `44px`, underline hover/focus, `disabled`; `can.assign`
+  открывает `Изменить менеджера`, без `menuitem`-дубля и `.manager-actions`. Ссылка на карточку сотрудника остаётся
+  только если нет права `can.assign`. `Взять себе` (`can.claim`) отдельным действием в блоке,
+  не `menuitem` в `ToolbarMenu`.
+  `Изменить менеджера` — `<form class="form manager-form" novalidate>`, `submit`, `label for`, `manager-id`,
+  `name="manager_id"`, `— без менеджера —`, `autocomplete="off"`, `aria-describedby`, `disabled`;
+  `managerCommentOpen`, `name="comment"` `maxlength=500`; `announcement`, `role="alert"`, `aria-busy`, `persistent`,
+  `closeButton`, no-op `Изменений нет` без запроса; `saveAssign` повторно проверяет `can.assign`, `managerBusy`,
+  `managerOpen`, `currentManagerId`, `managerId`, `Менеджер снят`/`Менеджер назначен`.
+- Привилегированные действия (создать заявку, открыть чат, подтвердить/отклонить
+  регистрацию) — отдельные пункты того же меню с прежними проверками прав и `demoMode`.
 - Переходы в чат, на создание заявки, в карточку заявки и черновик передают `returnTo`.
 - Комментарий для истории в редактировании контактов — следующий этап: сейчас сервер
   генерирует текст события сам.

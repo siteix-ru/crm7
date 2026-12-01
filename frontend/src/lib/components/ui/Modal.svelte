@@ -251,7 +251,7 @@
     flex: 1 1 auto;
     min-width: 0;
     margin: 0;
-    font-size: 16px;
+    font-size: var(--font-lg);
     font-weight: 600;
     line-height: 1.5;
     color: var(--text);
@@ -263,11 +263,11 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: var(--control-height);
+    height: var(--control-height);
     padding: 0;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: none;
     color: var(--muted);
     cursor: pointer;
@@ -291,7 +291,7 @@
   }
 
   .dialog-body::-webkit-scrollbar-thumb {
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--border);
   }
 

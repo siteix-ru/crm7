@@ -944,6 +944,9 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+    width: 100%;
+    max-width: 1280px;
+    margin-inline: auto;
   }
 
   h2 {
@@ -956,7 +959,7 @@
     min-width: 20px;
     padding: 1px 8px;
     margin-left: 4px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--primary);
     color: var(--on-primary);
     font-size: var(--font-xs);
@@ -1046,7 +1049,7 @@
   .state {
     font-size: var(--font-xs);
     padding: 3px 10px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     border: 1px solid var(--border);
     color: var(--muted);
     white-space: nowrap;
@@ -1394,7 +1397,7 @@
     flex: 0 0 auto;
     min-width: 24px;
     padding: 1px 8px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: color-mix(in srgb, var(--primary) 10%, var(--surface));
     color: var(--primary);
     font-size: var(--font-xs);
@@ -1478,11 +1481,19 @@
   }
 
   .alert {
-    padding: 8px 12px;
-    border-radius: var(--radius-sm);
+    position: relative;
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 12px 14px;
+    border: 1px solid var(--error-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
     background: var(--danger-bg);
-    color: var(--danger);
-    font-size: var(--font-sm);
+    color: var(--text);
+    font-size: var(--font-md);
+    font-weight: 500;
   }
 
 

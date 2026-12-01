@@ -51,20 +51,20 @@
   }
 
   .label {
-    font-size: 14px;
+    font-size: var(--font-md);
     color: var(--text-description);
   }
 
   select {
     width: 100%;
-    height: 32px;
-    padding: 0 11px;
+    height: var(--control-height);
+    padding: 0 var(--space-3);
     border: 1px solid var(--field-border);
     border-radius: var(--radius-sm);
     background: var(--surface);
     color: var(--text);
     font: inherit;
-    font-size: 14px;
+    font-size: var(--font-md);
     outline: none;
   }
 
