@@ -315,7 +315,7 @@
         {/if}
 
         <div class="actions">
-          <Button variant="ghost" onclick={() => (confirmClear = true)}>Очистить корзину</Button>
+          <Button variant="ghost" size="lg" onclick={() => (confirmClear = true)}>Очистить корзину</Button>
           <Button
             size="lg"
             disabled={!appSettings.salesEnabled}
