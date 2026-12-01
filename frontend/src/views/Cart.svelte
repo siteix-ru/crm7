@@ -18,6 +18,8 @@
   let error = $state('');
   let cartAnnouncement = $state('');
   let confirmClear = $state(false);
+  /** Позиция для удаления: `{ index, fromZero }` — `fromZero` — запрос был из ввода нуля. */
+  let removeState = $state<{ index: number; fromZero: boolean } | null>(null);
 
   const pricesEnabled = $derived(appSettings.pricesEnabled);
   const priceSequence = new Sequence();
@@ -138,7 +140,15 @@
       return;
     }
 
-    cart.setQuantityAt(index, item.quantity + delta);
+    const next = item.quantity + delta;
+
+    // Нулевое значение — не уходим в минус: предлагаем удалить позицию.
+    if (next <= 0) {
+      askRemove(index, true);
+      return;
+    }
+
+    cart.setQuantityAt(index, next);
     announceQuantity(index);
   }
 
@@ -146,12 +156,8 @@
     const value = Number(raw.replace(',', '.'));
 
     if (!Number.isFinite(value) || value <= 0) {
-      const input = document.querySelector<HTMLInputElement>(`.qty[data-index="${index}"]`);
-
-      if (input) {
-        input.value = String(cart.items[index]?.quantity ?? 0);
-      }
-
+      // Нулевое значение в поле — предлагаем удалить позицию из корзины.
+      askRemove(index, true);
       return;
     }
 
@@ -191,6 +197,40 @@
     cartAnnouncement = 'Корзина очищена';
     await tick();
     document.querySelector<HTMLButtonElement>('.empty button')?.focus();
+  }
+
+  function askRemove(index: number, fromZero: boolean): void {
+    removeState = { index, fromZero };
+  }
+
+  async function confirmRemove(): Promise<void> {
+    const state = removeState;
+    removeState = null;
+
+    if (state === null) {
+      return;
+    }
+
+    await removeItem(state.index);
+  }
+
+  function cancelRemove(): void {
+    const state = removeState;
+    removeState = null;
+
+    // Запрос из ввода (нулевое значение) — отказ означает возврат к минимуму: 1.
+    if (state !== null && state.fromZero) {
+      cart.setQuantityAt(state.index, 1);
+
+      // Магазин может быть уже равен 1 — синхронизируем поле вручную.
+      const input = document.querySelector<HTMLInputElement>(`.qty[data-index="${state.index}"]`);
+
+      if (input) {
+        input.value = '1';
+      }
+
+      announceQuantity(state.index);
+    }
   }
 
   function checkout(): void {
@@ -293,7 +333,7 @@
               class="del"
               title="Убрать из корзины"
               aria-label={`Убрать: ${item.name}, ${item.warehouseName}`}
-              onclick={() => void removeItem(index)}
+              onclick={() => askRemove(index, false)}
             >
               <Icon name="trash" size={16} />
             </button>
@@ -345,6 +385,18 @@
   <div class="modal-actions">
     <Button variant="ghost" onclick={() => (confirmClear = false)}>Отмена</Button>
     <Button variant="danger" onclick={() => void clearCart()}>Очистить</Button>
+  </div>
+</Modal>
+
+<Modal
+  open={removeState !== null}
+  title="Удалить позицию из списка?"
+  onclose={() => cancelRemove()}
+>
+  <p class="muted">Позиция будет удалена из корзины.</p>
+  <div class="modal-actions">
+    <Button variant="ghost" onclick={() => cancelRemove()}>Отмена</Button>
+    <Button variant="danger" onclick={() => void confirmRemove()}>Удалить</Button>
   </div>
 </Modal>
 
