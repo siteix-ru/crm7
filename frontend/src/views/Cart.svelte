@@ -449,8 +449,6 @@
     gap: 4px;
     height: var(--control-height);
     padding: 0 4px;
-    border: 1px solid var(--field-border);
-    border-radius: var(--radius-sm);
     background: var(--surface);
   }
 
