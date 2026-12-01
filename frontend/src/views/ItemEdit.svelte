@@ -108,8 +108,7 @@
 
   let name = $state('');
   let unit = $state('шт');
-  // Единицы/количество (docs/quantity-units-spec.md)
-  let unitStorage = $state('');
+  // Единицы/количество (docs/quantity-units-spec.md); unit (UNIT) = единица хранения.
   let unitSale = $state('');
   let qtyStep = $state('0.001');
   let qtyMin = $state('0.001');
@@ -451,8 +450,7 @@
 
         name = item.name;
         unit = item.unit;
-        unitStorage = item.unit_storage ?? item.unit ?? '';
-        unitSale = item.unit_sale ?? item.unit_storage ?? item.unit ?? '';
+        unitSale = item.unit_sale ?? item.unit ?? '';
         qtyStep = String(item.qty_step ?? 0.001);
         qtyMin = String(item.qty_min ?? 0.001);
         saleToStorageFactor = String(item.sale_to_storage_factor ?? 1);
@@ -842,9 +840,9 @@
         ...(groupsEnabled ? { group_id: groupId > 0 ? groupId : null } : {}),
         ...(levelsPayload.length > 0 ? { levels: levelsPayload } : {}),
         ...(isSet ? { composition: compositionPayload } : {}),
-      // Единицы/количество
-      unit_storage: (unitStorage.trim() || unit.trim() || ''),
-        unit_sale: (unitSale.trim() || unitStorage.trim() || unit.trim() || ''),
+      // Единицы/количество; unit (UNIT) = единица хранения
+      unit_storage: unit.trim(),
+        unit_sale: (unitSale.trim() || unit.trim() || ''),
         qty_step: num(qtyStep, 0.001),
         qty_min: num(qtyMin, 0.001),
         sale_to_storage_factor: num(saleToStorageFactor, 1),
@@ -1100,14 +1098,6 @@
 
           <div class="row">
             <Input label="Артикул" bind:value={article} placeholder="Код / SKU" maxlength={128} disabled={!canEdit} />
-            <Select label="Единица измерения" bind:value={unit} disabled={!canEdit}>
-              {#if unit && !UNITS.includes(unit)}
-                <option value={unit}>{unit}</option>
-              {/if}
-              {#each UNITS as option (option)}
-                <option value={option}>{option}</option>
-              {/each}
-            </Select>
           </div>
 
           <!-- Единицы и количество (docs/quantity-units-spec.md) -->
@@ -1115,8 +1105,15 @@
             <legend class="qty-settings-legend">Единицы и количество</legend>
 
             <div class="qty-grid">
-              <Input label="Единица хранения" bind:value={unitStorage} placeholder={unit || 'как единица измерения'} maxlength={50} disabled={!canEdit} />
-              <Input label="Единица продажи" bind:value={unitSale} placeholder={unitStorage || unit || 'как хранение'} maxlength={50} disabled={!canEdit} />
+              <Select label="Единица хранения" bind:value={unit} disabled={!canEdit}>
+                {#if unit && !UNITS.includes(unit)}
+                  <option value={unit}>{unit}</option>
+                {/if}
+                {#each UNITS as option (option)}
+                  <option value={option}>{option}</option>
+                {/each}
+              </Select>
+              <Input label="Единица продажи" bind:value={unitSale} placeholder={unit || 'как хранение'} maxlength={50} disabled={!canEdit} />
             </div>
 
             <div class="qty-grid">
@@ -1126,7 +1123,7 @@
 
             <div class="qty-grid">
               <Input label="1 единица продажи = … единиц хранения" type="number" min="0.000001" step="0.000001" inputmode="decimal" bind:value={saleToStorageFactor} disabled={!canEdit} />
-              <Input label="База цены" bind:value={priceUnit} placeholder={unitSale || unitStorage || unit || 'как единица продажи'} maxlength={50} disabled={!canEdit} />
+              <Input label="База цены" bind:value={priceUnit} placeholder={unitSale || unit || 'как единица продажи'} maxlength={50} disabled={!canEdit} />
             </div>
 
             <p class="qty-settings-hint" id="qty-settings-hint">

@@ -1653,9 +1653,9 @@ final class StocksService
     {
         $fields = [];
 
-        $unitStorage = array_key_exists('unit_storage', $input)
-            ? trim((string) ($input['unit_storage'] ?? ''))
-            : (isset($current['unit_storage']) ? trim((string) $current['unit_storage']) : '');
+        // Единица измерения == единица хранения: `unit` (UNIT) == `UNIT_STORAGE`.
+        // UNIT_STORAGE колонка сохранена для BC, синхронизируется с UNIT. Отдельной `unit_storage`-вход не нужен.
+        $unitStorage = $unit;
         $unitSale = array_key_exists('unit_sale', $input)
             ? trim((string) ($input['unit_sale'] ?? ''))
             : (isset($current['unit_sale']) ? trim((string) $current['unit_sale']) : '');
@@ -1663,9 +1663,6 @@ final class StocksService
             ? trim((string) ($input['price_unit'] ?? ''))
             : (isset($current['price_unit']) ? trim((string) $current['price_unit']) : '');
 
-        if ($unitStorage === '') {
-            $unitStorage = $unit;
-        }
         if ($unitSale === '') {
             $unitSale = $unitStorage;
         }
