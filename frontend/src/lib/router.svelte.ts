@@ -1,7 +1,6 @@
-export interface RouteState {
-  path: string;
-  query: URLSearchParams;
-}
+import { resolveBackStack, routeKey, type RouteState } from './router-history';
+
+export type { RouteState } from './router-history';
 
 interface HistoryScrollState {
   crmNavId?: string;
@@ -22,6 +21,12 @@ function parse(hash: string): RouteState {
 class Router {
   current = $state<RouteState>(parse(window.location.hash));
 
+  /**
+   * Back-стек открытых страниц: последний элемент — текущий маршрут,
+   * более ранние — страницы, к которым пользователь может вернуться назад.
+   */
+  private stack: string[] = [];
+
   private navSeq = 0;
 
   private scrollByNav = new Map<string, number>();
@@ -29,6 +34,9 @@ class Router {
   private scrollTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
+    const initial = parse(window.location.hash);
+    this.stack = [routeKey(initial.path, initial.query)];
+
     // Прокрутку восстанавливаем сами, чтобы не дублировать записи истории.
     if ('scrollRestoration' in window.history) {
       window.history.scrollRestoration = 'manual';
@@ -62,7 +70,7 @@ class Router {
       return state.crmNavId;
     }
     const id = `nav-${(this.navSeq += 1)}`;
-    // replaceState не создаёт новую запись в истории.
+    // replaceState не создаёт новой записи в истории.
     window.history.replaceState({ ...state, crmNavId: id }, '');
     return id;
   }
@@ -81,11 +89,12 @@ class Router {
     this.recordScroll();
   }
 
-  private onHashChange(): void {
-    this.current = parse(window.location.hash);
+  private syncTo(state: RouteState): void {
+    this.current = state;
+
     const id = this.navId();
-    const state = this.historyState();
-    const stored = typeof state.crmScroll === 'number' ? state.crmScroll : this.scrollByNav.get(id) ?? 0;
+    const state2 = this.historyState();
+    const stored = typeof state2.crmScroll === 'number' ? state2.crmScroll : this.scrollByNav.get(id) ?? 0;
     const position = Number.isFinite(stored) && stored >= 0 ? stored : 0;
     this.scrollByNav.set(id, position);
 
@@ -101,15 +110,47 @@ class Router {
     setTimeout(restore, 120);
   }
 
+  private onHashChange(): void {
+    const state = parse(window.location.hash);
+    const key = routeKey(state.path, state.query);
+    const top = this.stack[this.stack.length - 1];
+    if (key !== top) {
+      // Пришли на старую запись — отрезаем стек до неё (браузерный back/forward).
+      this.stack = resolveBackStack(this.stack, key);
+    }
+    this.syncTo(state);
+  }
+
   navigate(to: string, replace = false): void {
     this.saveScroll();
     const target = `#${normalize(to)}`;
+    const state = parse(target);
+
     if (replace) {
+      this.stack[this.stack.length - 1] = routeKey(state.path, state.query);
       window.location.replace(target);
-      this.current = parse(target);
+      this.current = state;
       return;
     }
+
+    const top = this.stack[this.stack.length - 1];
+    const key = routeKey(state.path, state.query);
+    if (key === top) {
+      this.current = state;
+      return;
+    }
+
+    // Хеш-навигация: браузер создаёт новую историческую запись и шлёт hashchange.
+    this.stack.push(key);
     window.location.hash = normalize(to);
+  }
+
+  back(): void {
+    void window.history.back();
+  }
+
+  forward(): void {
+    void window.history.forward();
   }
 }
 
