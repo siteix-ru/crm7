@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { ApiError } from '../lib/api/client';
+  import { qtyMin, qtyStep, roundToStep } from '../lib/qty';
   import { createRequest, getRequest, listClients, previewRequestPrices, type CreateRequestItem, type CreateRequestPayload } from '../lib/api/requests';
   import { getClientCard } from '../lib/api/clients';
   import { listLevels } from '../lib/api/stocks';
@@ -316,7 +317,7 @@ let paramsOpen = $state(true);
   function changeRowQuantity(target: CreateRequestItem, delta: number): void {
     itemRows = itemRows.map((row) =>
       row === target
-        ? { ...row, quantity: Math.max(0, Number(row.quantity ?? 0) + delta) }
+        ? { ...row, quantity: roundToStep(Number(row.quantity ?? 0) + delta, qtyStep(row as never), qtyMin(row as never)) }
         : row
     );
   }
@@ -913,7 +914,7 @@ let paramsOpen = $state(true);
                     type="button"
                     class="step"
                     aria-label={`Уменьшить: ${row.name}`}
-                    onclick={() => changeRowQuantity(row, -1)}
+                    onclick={() => changeRowQuantity(row, -qtyStep(row as never))}
                   >
                     −
                   </button>
@@ -930,7 +931,7 @@ let paramsOpen = $state(true);
                     type="button"
                     class="step"
                     aria-label={`Увеличить: ${row.name}`}
-                    onclick={() => changeRowQuantity(row, 1)}
+                    onclick={() => changeRowQuantity(row, qtyStep(row as never))}
                   >
                     +
                   </button>
