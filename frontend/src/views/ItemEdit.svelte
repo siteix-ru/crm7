@@ -1115,21 +1115,28 @@
           </div>
 
           <!-- Единицы и количество (docs/quantity-units-spec.md) -->
-          <fieldset class="qty-settings">
-            <legend>Единицы и количество</legend>
-            <div class="row">
+          <fieldset class="qty-settings" aria-describedby="qty-settings-hint">
+            <legend class="qty-settings-legend">Единицы и количество</legend>
+
+            <div class="qty-grid">
               <Input label="Единица хранения" bind:value={unitStorage} placeholder={unit || 'как единица измерения'} maxlength={50} disabled={!canEdit} />
               <Input label="Единица продажи" bind:value={unitSale} placeholder={unitStorage || unit || 'как хранение'} maxlength={50} disabled={!canEdit} />
             </div>
-            <div class="row">
-              <Input label="Шаг количества" type="number" min="0.001" step="0.001" bind:value={qtyStep} disabled={!canEdit} />
-              <Input label="Минимум заказа" type="number" min="0.001" step="0.001" bind:value={qtyMin} disabled={!canEdit} />
+
+            <div class="qty-grid">
+              <Input label="Шаг количества" type="number" min="0.001" step="0.001" inputmode="decimal" bind:value={qtyStep} disabled={!canEdit} />
+              <Input label="Минимум заказа" type="number" min="0.001" step="0.001" inputmode="decimal" bind:value={qtyMin} disabled={!canEdit} />
             </div>
-            <div class="row">
-              <Input label="Единиц хранения на 1 единицу продажи" type="number" min="0.000001" step="0.000001" bind:value={saleToStorageFactor} disabled={!canEdit} />
+
+            <div class="qty-grid">
+              <Input label="1 единица продажи = … единиц хранения" type="number" min="0.000001" step="0.000001" inputmode="decimal" bind:value={saleToStorageFactor} disabled={!canEdit} />
               <Input label="База цены" bind:value={priceUnit} placeholder={unitSale || unitStorage || unit || 'как единица продажи'} maxlength={50} disabled={!canEdit} />
             </div>
-            <p class="muted">Пример: хранение в тоннах, продажа в граммах, шаг 1, минимум 1, «1 ед. продажи = 1e-6 ед. хранения».</p>
+
+            <p class="qty-settings-hint" id="qty-settings-hint">
+              Хранение и продажа могут отличаться. Пример: хранение в литрах, продажа по 1 мл, шаг 1, минимум 1.
+              Шаг и минимум — в единице продажи; количество хранится с точностью до 5 знаков.
+            </p>
           </fieldset>
 
           {#if groupsEnabled && groups.length > 0}
@@ -1648,6 +1655,40 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     gap: var(--space-3);
+  }
+
+  /* Единицы и количество */
+  .qty-settings {
+    border: 1px solid var(--border-secondary);
+    border-radius: var(--radius-md);
+    padding: var(--space-4);
+    background: var(--fill-tertiary);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+  }
+
+  .qty-settings-legend {
+    padding: 0 var(--space-2);
+    font-size: var(--font-md);
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.2;
+  }
+
+  .qty-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--space-3);
+    align-items: start;
+  }
+
+  .qty-settings-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--font-sm);
+    line-height: 1.45;
   }
 
   .field-block {
