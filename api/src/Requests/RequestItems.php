@@ -42,6 +42,10 @@ final class RequestItems
                 'unit' => mb_substr(trim((string) ($row['unit'] ?? '')), 0, 50),
                 'description' => mb_substr(trim((string) ($row['description'] ?? '')), 0, 500),
                 'quantity' => $quantity,
+                // Опционально: количество в единице продажи; каноническое `quantity` = storage.
+                'quantity_sale' => isset($row['quantity_sale']) && is_numeric($row['quantity_sale']) && (float) $row['quantity_sale'] > 0
+                    ? (float) $row['quantity_sale'] : null,
+                'unit_sale' => mb_substr(trim((string) ($row['unit_sale'] ?? '')), 0, 50),
             ];
         }
 

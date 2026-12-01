@@ -143,7 +143,95 @@ final class RequestService
             throw new HttpException(422, 'item_inactive', 'Номенклатура деактивирована и недоступна для заявок');
         }
 
-        return $items;
+        $result = [];
+
+        foreach ($items as $item) {
+            $result[] = $this->applyQtyRules($item);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Применяет per-item настройки количества (docs/quantity-units-spec.md):
+     * qty_min/qty_step, unit_storage, конвертация quantity_sale→storage, снимки.
+     *
+     * @param array<string, mixed> $item
+     * @return array<string, mixed>
+     */
+    private function applyQtyRules(array $item): array
+    {
+        $nameSid = $this->resolveNameSid($item);
+        $q = $nameSid !== null
+            ? $this->stocks->nomenclatureQty($nameSid)
+            : [
+                'unit' => (string) ($item['unit'] ?? ''),
+                'unit_storage' => (string) ($item['unit'] ?? ''),
+                'unit_sale' => (string) ($item['unit_sale'] ?? $item['unit'] ?? ''),
+                'qty_step' => \App\Stocks\UnitConversion::DEFAULT_QTY_STEP,
+                'qty_min' => \App\Stocks\UnitConversion::DEFAULT_QTY_MIN,
+                'sale_to_storage_factor' => \App\Stocks\UnitConversion::DEFAULT_FACTOR,
+                'price_unit' => null,
+            ];
+
+        $factor = (float) $q['sale_to_storage_factor'];
+        $qtyStep = (float) $q['qty_step'];
+        $qtyMin = (float) $q['qty_min'];
+        $unitStorage = (string) $q['unit_storage'] !== '' ? (string) $q['unit_storage'] : (string) ($item['unit'] ?? '');
+        $unitSale = (string) $q['unit_sale'] !== '' ? (string) $q['unit_sale'] : $unitStorage;
+
+        $hasSale = isset($item['quantity_sale']) && $item['quantity_sale'] !== null;
+
+        if ($hasSale) {
+            // Канонический `quantity` из единицы продажи.
+            $saleQty = \App\Stocks\UnitConversion::roundToStep((float) $item['quantity_sale'], $qtyStep, $qtyMin);
+            $quantityStorage = (float) \App\Stocks\UnitConversion::toStorage($saleQty, $factor);
+        } else {
+            // BC: `quantity` уже в единице хранения.
+            $quantityStorage = round((float) $item['quantity'], 5);
+            $saleQty = (float) \App\Stocks\UnitConversion::fromStorage($quantityStorage, $factor);
+        }
+
+        if ($quantityStorage <= 0.0) {
+            // 0/минус в позиции не допускаем; `0→удалить` — на фронте, сервер ещё и защищает.
+            $quantityStorage = $hasSale
+                ? (float) \App\Stocks\UnitConversion::toStorage($qtyMin, $factor)
+                : $quantityStorage;
+        }
+
+        return array_merge($item, [
+            'quantity' => $quantityStorage,
+            'unit' => $unitStorage !== '' ? $unitStorage : (string) ($item['unit'] ?? ''),
+            'quantity_sale' => $saleQty,
+            'unit_sale' => $unitSale,
+            'unit_storage' => $unitStorage,
+            'conversion_factor' => $factor,
+            'qty_step' => $qtyStep,
+            'qty_min' => $qtyMin,
+        ]);
+    }
+
+    /** @param array<string, mixed> $item */
+    private function resolveNameSid(array $item): ?string
+    {
+        $levelId = (int) ($item['stock_level_id'] ?? 0);
+
+        if ($levelId > 0) {
+            $level = $this->stocks->findLevel($levelId);
+            if ($level !== null && (string) ($level['name_sid'] ?? '') !== '') {
+                return (string) $level['name_sid'];
+            }
+        }
+
+        $name = trim((string) ($item['name'] ?? ''));
+        if ($name !== '') {
+            $nom = $this->stocks->nomenclatureByName($name);
+            if ($nom !== null && (string) ($nom['SID'] ?? '') !== '') {
+                return (string) $nom['SID'];
+            }
+        }
+
+        return null;
     }
 
     private function itemsText(array $items): string
