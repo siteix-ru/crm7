@@ -640,6 +640,14 @@ export interface StockLevel {
   active?: boolean;
   composition?: StockCompositionItem[];
   photos?: StockPhoto[];
+  /** docs/quantity-units-spec.md */
+  name_sid?: string;
+  unit_storage?: string;
+  unit_sale?: string;
+  qty_step?: number;
+  qty_min?: number;
+  sale_to_storage_factor?: number;
+  price_unit?: string | null;
 }
 
 export interface StockItemPayload {
@@ -657,6 +665,13 @@ export interface StockItemPayload {
   article?: string;
   type?: string;
   composition?: { item_sid: string; quantity: number }[];
+  /** docs/quantity-units-spec.md */
+  unit_storage?: string;
+  unit_sale?: string;
+  qty_step?: number;
+  qty_min?: number;
+  sale_to_storage_factor?: number;
+  price_unit?: string | null;
 }
 
 export interface StockImportJob {

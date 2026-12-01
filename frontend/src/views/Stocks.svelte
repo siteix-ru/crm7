@@ -599,7 +599,8 @@
     const warehouse = warehouses.find((item) => item.id === level.warehouse_id);
 
     cart.add({
-      warehouseId: level.warehouse_id, warehouseName: level.warehouse_name || warehouse?.name || '', name: level.name, unit: level.unit, quantity: 1, stockLevelId: level.id, price: level.price ?? null
+      warehouseId: level.warehouse_id, warehouseName: level.warehouse_name || warehouse?.name || '', name: level.name, unit: level.unit, quantity: 1, stockLevelId: level.id, price: level.price ?? null,
+      qty_step: level.qty_step, qty_min: level.qty_min, unit_sale: level.unit_sale, unit_storage: level.unit_storage ?? level.unit, conversion_factor: level.sale_to_storage_factor, price_unit: level.price_unit
     });
   }
 

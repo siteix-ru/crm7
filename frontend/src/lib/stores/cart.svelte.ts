@@ -8,6 +8,13 @@ export interface CartItem {
   quantity: number;
   stockLevelId?: number | null;
   price?: number | null;
+  /** docs/quantity-units-spec.md */
+  qty_step?: number;
+  qty_min?: number;
+  unit_sale?: string;
+  unit_storage?: string;
+  conversion_factor?: number;
+  price_unit?: string | null;
 }
 
 const STORAGE_PREFIX = 'crm.cart';
@@ -158,7 +165,8 @@ class CartStore {
       return;
     }
 
-    const next = Number(Math.max(0.001, quantity).toFixed(3));
+    const qtyMin = typeof item.qty_min === 'number' && item.qty_min > 0 ? item.qty_min : 0.001;
+    const next = Number(Math.max(qtyMin, quantity).toFixed(3));
 
     if (next === item.quantity) {
       return;

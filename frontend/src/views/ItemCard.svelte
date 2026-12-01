@@ -141,7 +141,8 @@
       unit: level.unit || target.unit,
       quantity: 1,
       stockLevelId: level.id > 0 ? level.id : null,
-      price: null
+      price: null,
+      qty_step: target.qty_step, qty_min: target.qty_min, unit_sale: target.unit_sale, unit_storage: target.unit_storage ?? (level.unit || target.unit), conversion_factor: target.sale_to_storage_factor, price_unit: target.price_unit
     });
   }
 

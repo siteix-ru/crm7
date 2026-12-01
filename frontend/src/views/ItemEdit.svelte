@@ -1,6 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { ApiError } from '../lib/api/client';
+
+  function num(raw: string, fallback: number): number {
+    const v = Number(String(raw).replace(',', '.').trim());
+    return Number.isFinite(v) && v > 0 ? v : fallback;
+  }
   import {
     activateStockItem,
     createStockItem,
@@ -103,6 +108,13 @@
 
   let name = $state('');
   let unit = $state('шт');
+  // Единицы/количество (docs/quantity-units-spec.md)
+  let unitStorage = $state('');
+  let unitSale = $state('');
+  let qtyStep = $state('0.001');
+  let qtyMin = $state('0.001');
+  let saleToStorageFactor = $state('1');
+  let priceUnit = $state('');
   let article = $state('');
   let quantity = $state('0');
   let physicalQuantity = $state('');
@@ -436,6 +448,12 @@
 
         name = item.name;
         unit = item.unit;
+        unitStorage = item.unit_storage ?? item.unit ?? '';
+        unitSale = item.unit_sale ?? item.unit_storage ?? item.unit ?? '';
+        qtyStep = String(item.qty_step ?? 0.001);
+        qtyMin = String(item.qty_min ?? 0.001);
+        saleToStorageFactor = String(item.sale_to_storage_factor ?? 1);
+        priceUnit = item.price_unit ?? '';
         article = item.article ?? '';
         quantity = String(item.quantity);
         physicalQuantity = '';
@@ -821,7 +839,14 @@
         ...(pricesEnabled && priceColumns.length > 0 ? { warehouse_prices: pricePayload } : {}),
         ...(groupsEnabled ? { group_id: groupId > 0 ? groupId : null } : {}),
         ...(levelsPayload.length > 0 ? { levels: levelsPayload } : {}),
-        ...(isSet ? { composition: compositionPayload } : {})
+        ...(isSet ? { composition: compositionPayload } : {}),
+      // Единицы/количество
+      unit_storage: (unitStorage.trim() || unit.trim() || ''),
+        unit_sale: (unitSale.trim() || unitStorage.trim() || unit.trim() || ''),
+        qty_step: num(qtyStep, 0.001),
+        qty_min: num(qtyMin, 0.001),
+        sale_to_storage_factor: num(saleToStorageFactor, 1),
+        price_unit: priceUnit.trim() === '' ? null : priceUnit.trim()
       };
 
       if (isNew) {
@@ -1088,6 +1113,24 @@
               {/each}
             </Select>
           </div>
+
+          <!-- Единицы и количество (docs/quantity-units-spec.md) -->
+          <fieldset class="qty-settings">
+            <legend>Единицы и количество</legend>
+            <div class="row">
+              <Input label="Единица хранения" bind:value={unitStorage} placeholder={unit || 'как единица измерения'} maxlength={50} disabled={!canEdit} />
+              <Input label="Единица продажи" bind:value={unitSale} placeholder={unitStorage || unit || 'как хранение'} maxlength={50} disabled={!canEdit} />
+            </div>
+            <div class="row">
+              <Input label="Шаг количества" type="number" min="0.001" step="0.001" bind:value={qtyStep} disabled={!canEdit} />
+              <Input label="Минимум заказа" type="number" min="0.001" step="0.001" bind:value={qtyMin} disabled={!canEdit} />
+            </div>
+            <div class="row">
+              <Input label="Единиц хранения на 1 единицу продажи" type="number" min="0.000001" step="0.000001" bind:value={saleToStorageFactor} disabled={!canEdit} />
+              <Input label="База цены" bind:value={priceUnit} placeholder={unitSale || unitStorage || unit || 'как единица продажи'} maxlength={50} disabled={!canEdit} />
+            </div>
+            <p class="muted">Пример: хранение в тоннах, продажа в граммах, шаг 1, минимум 1, «1 ед. продажи = 1e-6 ед. хранения».</p>
+          </fieldset>
 
           {#if groupsEnabled && groups.length > 0}
             <Select label="Группа" bind:value={groupId} disabled={!canEdit}>

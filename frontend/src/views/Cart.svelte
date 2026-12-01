@@ -8,6 +8,7 @@
   import { cart } from '../lib/stores/cart.svelte';
   import { router } from '../lib/router.svelte';
   import { formatPrice } from '../lib/format';
+  import { qtyMin, qtyStep, roundToStep } from '../lib/qty';
   import Button from '../lib/components/ui/Button.svelte';
   import Modal from '../lib/components/ui/Modal.svelte';
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
@@ -148,7 +149,7 @@
       return;
     }
 
-    cart.setQuantityAt(index, next);
+    cart.setQuantityAt(index, roundToStep(next, qtyStep(item), qtyMin(item)));
     announceQuantity(index);
   }
 
@@ -161,13 +162,15 @@
       return;
     }
 
-    cart.setQuantityAt(index, value);
-
     // Округлённое значение может совпасть с текущим — синхронизируем поле в любом случае.
+    const item = cart.items[index];
+    const rounded = item ? roundToStep(value, qtyStep(item), qtyMin(item)) : value;
+    cart.setQuantityAt(index, rounded);
+
     const input = document.querySelector<HTMLInputElement>(`.qty[data-index="${index}"]`);
 
     if (input) {
-      input.value = String(cart.items[index]?.quantity ?? value);
+      input.value = String(cart.items[index]?.quantity ?? rounded);
     }
 
     announceQuantity(index);
@@ -218,15 +221,17 @@
     const state = removeState;
     removeState = null;
 
-    // Запрос из ввода (нулевое значение) — отказ означает возврат к минимуму: 1.
+    // Запрос из ввода (нулевое значение) — отказ означает возврат к минимуму.
     if (state !== null && state.fromZero) {
-      cart.setQuantityAt(state.index, 1);
+      const item = cart.items[state.index];
+      const restored = item ? qtyMin(item) : 1;
+      cart.setQuantityAt(state.index, restored);
 
-      // Магазин может быть уже равен 1 — синхронизируем поле вручную.
+      // Магазин может быть уже равен минимуму — синхронизируем поле вручную.
       const input = document.querySelector<HTMLInputElement>(`.qty[data-index="${state.index}"]`);
 
       if (input) {
-        input.value = '1';
+        input.value = String(restored);
       }
 
       announceQuantity(state.index);
@@ -292,7 +297,7 @@
                 class="step"
                 title="Уменьшить количество"
                 aria-label={`Уменьшить: ${item.name}, ${item.warehouseName}`}
-                onclick={() => stepQuantity(index, -1)}
+                onclick={() => stepQuantity(index, -qtyStep(item))}
               >
                 <Icon name="minus" size={14} />
               </button>
@@ -301,8 +306,8 @@
                 data-index={index}
                 type="number"
                 inputmode="decimal"
-                min="0.001"
-                step="0.001"
+                min={qtyMin(item)}
+                step={qtyStep(item)}
                 value={item.quantity}
                 aria-label={`Количество: ${item.name}, ${item.warehouseName}`}
                 onchange={(event) => setQuantityAt(index, event.currentTarget.value)}
@@ -313,7 +318,7 @@
                 class="step"
                 title="Увеличить количество"
                 aria-label={`Увеличить: ${item.name}, ${item.warehouseName}`}
-                onclick={() => stepQuantity(index, 1)}
+                onclick={() => stepQuantity(index, qtyStep(item))}
               >
                 <Icon name="plus" size={14} />
               </button>
