@@ -28,7 +28,7 @@
     onclick: () => void;
   }
 
-  type WarehouseViewTabId = 'main' | 'contacts' | 'prices' | 'access';
+  type WarehouseViewTabId = 'main' | 'contacts' | 'prices' | 'access' | 'units';
 
   let { id }: { id: number } = $props();
 
@@ -71,6 +71,12 @@
       label: 'Доступ',
       icon: 'key',
       count: users.length > 0 ? users.length : undefined
+    },
+    {
+      id: 'units' as const,
+      label: 'Единицы измерения',
+      icon: 'units',
+      count: undefined
     }
   ]);
 
