@@ -1,6 +1,23 @@
 # План: разделение `/settings` на отдельные страницы
 
-## Текущее состояние
+## Исполнение (завершено 2026-12-03)
+
+План выполнен: `Settings.svelte` удалён, созданы шесть страниц в
+`frontend/src/views/settings/`, реестр `frontend/src/lib/settings/sections.ts`,
+каркас `frontend/src/lib/components/settings/SettingsShell.svelte` и
+`LegalDocumentsEditor.svelte`. Пункты группы «Система» в `NavigationRegistry.php`:
+`settings-modules`, `settings-mail`, `settings-messengers`, `settings-docs`,
+`settings-database`, `settings-updates`. `#/settings` редиректит на первый
+доступный раздел, `#/settings/general` — на `#/organization`.
+
+Ключевые коммиты: `cbbaf9e` (разделение), `5d22a78` (восстановление перезаписанных
+файлов и фикс редиректа), `f7448fb` (уборка мёртвого CSS), `1d7f2ab` (обновление
+`docs/server.md`). Выкатка на test — `sha-f7448fb`, миграций нет, health OK.
+
+> Нижеприведённое «Текущее состояние» описывает ситуацию **до** выполнения плана
+> и оставлено как исторический контекст.
+
+## Текущее состояние (до выполнения)
 
 `frontend/src/views/Settings.svelte` — 1655 строк, один компонент на все разделы.
 

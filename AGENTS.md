@@ -12,8 +12,10 @@ CRM для заявок клиентов: склад с ценами и корз
 
 ## Старт новой сессии
 
-1. Где находимся: `git status -sb`, `git log --oneline -5`. Чужие незакоммиченные
-   правки не откатывать — сначала посмотреть `git status`.
+1. Где находимся: `git status -sb`, `git log --oneline -5`, а также `git log --oneline
+   <версия_стенда>..HEAD` (версия — в `docs/server.md`). Чужие незакоммиченные
+   правки не откатывать — сначала посмотреть `git status`. Если с момента выкатки
+   появились коммиты, решите, нужен ли новый релиз, и обновите `docs/server.md`.
 2. Сервер, стенды, доступы, версии — [`docs/server.md`](docs/server.md). SSH-алиасы:
    `crm7-server` (root@172.30.173.240), `crm7-dev` (fynjy@172.30.173.240),
    `www.crm7.ru` (root@178.155.15.42:21023).
@@ -34,7 +36,10 @@ CRM для заявок клиентов: склад с ценами и корз
 - `api/src/Core`, `api/src/Http`, `api/src/Support` — инфраструктура (Config, Database, Router, Storage, Crypto…).
 - `api/db/migrations/` — нумерованные SQL-миграции (только добавлять новые).
 - `api/bin/` — `migrate.php`, `seed-dev.php`, `seed-demo.php`, `seed-demo-users.php`, `cron.php`.
-- `frontend/src/views/` — страницы; `frontend/src/lib/api/` — клиент API; `frontend/src/lib/stores/` — сторы;
+- `frontend/src/views/` — страницы; настройки разбиты на `frontend/src/views/settings/` (шесть
+  отдельных страниц), реестр разделов — `frontend/src/lib/settings/sections.ts`, общий каркас —
+  `frontend/src/lib/components/settings/SettingsShell.svelte`.
+- `frontend/src/lib/api/` — клиент API; `frontend/src/lib/stores/` — сторы;
   `frontend/src/lib/components/` — компоненты; `frontend/src/App.svelte` + `lib/router.svelte.ts` — роутинг.
 - `deploy/` — `Dockerfile.app`, `Dockerfile.web`, `nginx.conf`, `build_images.py`, `release_crm7.py`,
   `crm7_updater.py`, `publish_update_feed.py`, `publish_update_site.py`, `publish_setup_site.py`,
@@ -86,11 +91,40 @@ python -m py_compile deploy/crm7_updater.py deploy/publish_update_feed.py deploy
 
 CI (GitHub Actions) гоняет `php -l`, `svelte-check`, `vitest`, `vite build`, Lighthouse (Fast 3G)
 и мобильный e2e (`e2e-mobile`: MariaDB + API + preview, `CRM_E2E_MOBILE=1`); полный e2e — вручную.
+Цель — **0 ошибок и 0 предупреждений** в `svelte-check`. Коммитить без зелёных проверок нельзя,
+даже если правка «только документация» или «маленькая».
+
+## Совместная работа агентов и приложений
+
+Репозиторий могут править несколько агентов и несколько локальных приложений в одном дереве.
+Эти правила обязательны, чтобы не повторить ситуацию с перезаписанными `RequestCard.svelte`,
+`OrganizationSettings.svelte` и `StocksRepository.php`:
+
+1. **Один агент — одна задача — одна рабочая копия.** Если в ветке уже работал другой агент,
+   сначала `git status -sb` и `git log`, затем `git diff <последний_хороший_коммит>..HEAD` —
+   и только после этого что-либо менять. Не коммитить чужие правки, не прочитав diff.
+2. **Не заменять исходники заглушками.** `// test`, `TODO`, пустой файл вместо компонента,
+   вырезание части класса «для очистки» — запрещены. Удаление больше ~100 строк или целого
+   файла требует явного обоснования в сообщении коммита и проверки, что удаляемые функции
+   не используются (`grep` по вызовам).
+3. **Не переписывать запушенную историю.** `rebase -i`, `push --force`, `reset --hard` на общей
+   ветке недопустимы без прямого согласия владельца. Поломку перекрывают новым коммитом.
+4. **Внутренние каталоги агентов не попадают в git.** `.workbuddy-ai/` (память, планы, заметки)
+   добавлен в `.gitignore`; локальные файлы остаются на диске, но не коммитятся.
+5. **После релиза — документация в той же сессии.** Обновить таблицу версий в
+   `docs/server.md` и проверить health. Иначе следующая сессия решит, что стенд уже актуален.
+6. **Планы не живее кода.** Завершённый план помечается статусом и хешем коммита;
+   `docs/ui.md`, `docs/architecture.md` и `AGENTS.md` приводятся к реальности в тот же коммит.
+7. **Сборка образов.** `build_images.py` без `--skip-build` может упереться в sandbox-защиту
+   при очистке `frontend/dist/assets`. Безопасный обход — собрать `dist` заранее и вызвать
+   скрипт с `--skip-build`. Не «чинить» это переписыванием `vite.config`.
 
 ## Конвенции
 
 - Миграции — новый файл `api/db/migrations/NNN_*.sql`; применённые не редактировать (см. `docs/migrations.md`).
 - Секреты, `.env`, дампы — не коммитить. Данные клиента/демо живут в томах, в образ и репозиторий не попадают.
+- `.workbuddy-ai/` — локальная память агентов, в git не попадает (см. `.gitignore`).
+- Запушенную историю общей ветки не переписывать (`force push`, `rebase -i`, `reset --hard`).
 - Коммиты — в стиле репозитория: `CRM7: <область> — <суть>` (русский).
 - UI — Ant Design: токены в `frontend/src/app.css`, иконки через `Icon.svelte` (см. `docs/ui.md`);
   при переделке страниц сначала читать эталон [`docs/reference-requests.md`](docs/reference-requests.md).
@@ -136,7 +170,7 @@ CI (GitHub Actions) гоняет `php -l`, `svelte-check`, `vitest`, `vite build
 - [`docs/wave4-boundary-pages-header-plan.md`](docs/wave4-boundary-pages-header-plan.md) — волна 4 плана legacy-шапок: USER-PROFILE и ABOUT на `PageToolbar`; SETTINGS оставлена как рабочее пространство.
 - [`docs/wave5-cleanup-plan.md`](docs/wave5-cleanup-plan.md) — волна 5: удаление legacy-стилей `.page-hero`, обновление тестов и итоги миграции шапок.
 - [`docs/settings-modules-requests-header-plan.md`](docs/settings-modules-requests-header-plan.md) — план переделки страницы `/settings/modules/requests` на `PageToolbar` + одно `ToolbarMenu`, карточки параметров/доступа и чипсы ролей.
-- [`docs/settings-split-pages-plan.md`](docs/settings-split-pages-plan.md) — план разделения `/settings` на шесть самостоятельных страниц (`SettingsModules`, `SettingsMail`, `SettingsMessengers`, `SettingsDocs`, `SettingsDatabase`, `SettingsUpdates`) с общим `SettingsLayout` и реестром разделов.
+- [`docs/settings-split-pages-plan.md`](docs/settings-split-pages-plan.md) — план разделения `/settings` на шесть самостоятельных страниц (`SettingsModules`, `SettingsMail`, `SettingsMessengers`, `SettingsDocs`, `SettingsDatabase`, `SettingsUpdates`) с общим `SettingsShell` и реестром разделов (выполнено).
 - [`docs/legacy-headers-migration-plan.md`](docs/legacy-headers-migration-plan.md) — реестр legacy-шапок и волны их переделки на эталонный каркас (все 5 волн завершены).
 - [`docs/reference-requests.md`](docs/reference-requests.md) — эталон раздела «Заявки» (REQ-LIST + REQ-CARD + модалки): контракты, антипаттерны и чек-лист приёмки для следующих разделов.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — процесс, ветки, PR, правила.
@@ -157,4 +191,4 @@ CI (GitHub Actions) гоняет `php -l`, `svelte-check`, `vitest`, `vite build
   сервера, версии стендов.
 - Дата последнего обновления — в конце файла.
 
-Обновлено: 2026-12-02
+Обновлено: 2026-12-03

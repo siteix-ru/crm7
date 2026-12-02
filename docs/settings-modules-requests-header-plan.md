@@ -9,6 +9,11 @@
 - `npm run check` 0 ошибок, `npm run build` OK, `npx vitest run` 313/313.
 - Деплой на test-стенд: `sha-6901304`, health OK.
 
+> Позднее `Settings.svelte` был удалён: разделы разнесены по шести страницам
+> (см. [`settings-split-pages-plan.md`](settings-split-pages-plan.md)). Описанная
+> здесь шапка жива в `views/settings/SettingsModules.svelte`; сайдбар настроек
+> больше не существует — навигация перешла в группу «Система» бокового меню.
+
 ## Текущее состояние
 
 Страница `/settings/modules/requests` (и все остальные модули) рендерится через:
