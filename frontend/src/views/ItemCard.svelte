@@ -6,6 +6,8 @@
   import type { PriceListItem, PriceType, StockLevel, StockLevelEntry } from '../lib/api/types';
   import Button from '../lib/components/ui/Button.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import Modal from '../lib/components/ui/Modal.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
   import { appSettings } from '../lib/stores/app-settings.svelte';
@@ -18,6 +20,18 @@
     id: number;
   }
 
+  interface ItemMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    radio?: boolean;
+    checked?: boolean;
+    separator?: boolean;
+    onclick: () => void;
+  }
+
+  type CardTabId = 'main' | 'levels' | 'composition';
+
   let { id }: Props = $props();
 
   let loading = $state(true);
@@ -29,7 +43,7 @@
   let itemTypes = $state<{ code: string; title: string }[]>([]);
   let priceTypes = $state<PriceType[]>([]);
 
-  let tab = $state<'main' | 'levels' | 'composition'>('main');
+  let tab = $state<CardTabId>('main');
 
   const canCreate = $derived(
     auth.can('requests.create') && appSettings.requestsEnabled && appSettings.cartEnabled
@@ -44,6 +58,60 @@
   const typeTitle = $derived(
     item?.type ? (itemTypes.find((type) => type.code === item?.type)?.title ?? item.type) : ''
   );
+
+  const TABS: { id: CardTabId; label: string; icon: string }[] = [
+    { id: 'main', label: 'Основное', icon: 'overview' },
+    { id: 'levels', label: 'Остатки', icon: 'stocks' },
+    { id: 'composition', label: 'Состав', icon: 'group' }
+  ];
+
+  const availableTabs = $derived(TABS.filter((entry) => entry.id !== 'composition' || isSet));
+
+  const itemMenuItems = $derived.by((): ItemMenuItem[] => {
+    const noop = (): void => {};
+    const items: ItemMenuItem[] = [
+      {
+        id: 'back',
+        label: 'Назад к списку',
+        icon: 'arrow-left',
+        onclick: () => router.navigate('/stocks')
+      },
+      { id: 'sep-nav', label: '', separator: true, onclick: noop }
+    ];
+
+    for (const entry of availableTabs) {
+      items.push({
+        id: `tab-${entry.id}`,
+        label: entry.label,
+        icon: entry.icon,
+        radio: true,
+        checked: tab === entry.id,
+        onclick: () => (tab = entry.id)
+      });
+    }
+
+    if (item && canEdit) {
+      items.push({ id: 'sep-actions', label: '', separator: true, onclick: noop });
+      items.push({
+        id: 'edit',
+        label: 'Редактировать',
+        icon: 'edit',
+        onclick: () => router.navigate(`/stocks/items/${id}/edit`)
+      });
+    }
+
+    return items;
+  });
+
+  const currentTabItem = $derived(itemMenuItems.find((item) => item.radio === true && item.checked === true));
+  const currentTabLabel = $derived(currentTabItem?.label ?? 'Основное');
+  const currentTabIcon = $derived(currentTabItem?.icon ?? 'overview');
+
+  $effect(() => {
+    if (!availableTabs.some((entry) => entry.id === tab)) {
+      tab = 'main';
+    }
+  });
 
   const photos = $derived(item?.photos ?? []);
   const photoAspect = $derived(appSettings.photoAspect);
@@ -174,40 +242,31 @@
 </script>
 
 <section class="page">
-  <div class="hero page-hero">
-    <div class="head">
-      <button
-        type="button"
-        class="back"
-        title="Назад к номенклатуре"
-        aria-label="Назад к номенклатуре"
-        onclick={() => router.navigate('/stocks')}
-      >
-        <Icon name="arrow-left" size={16} />
-      </button>
-      <div class="head-text">
-        <h1>
-          {item?.name ?? 'Номенклатура'}
-          {#if item && item.active === false}
-            <span class="status off">деактивирована</span>
-          {/if}
-        </h1>
+  <PageToolbar
+    title={item?.name ?? 'Номенклатура'}
+    actionsLabel="Разделы и действия номенклатуры"
+  >
+    {#snippet meta()}
+      <div class="item-meta">
+        <span>Номенклатура</span>
+        {#if item && item.active === false}
+          <span class="status off">деактивирована</span>
+        {/if}
       </div>
-      {#if item && canEdit}
-        <div class="head-actions">
-          <button
-            type="button"
-            class="icon-btn"
-            title="Редактировать номенклатуру"
-            aria-label="Редактировать номенклатуру"
-            onclick={() => router.navigate(`/stocks/items/${id}/edit`)}
-          >
-            <Icon name="edit" size={16} />
-          </button>
-        </div>
-      {/if}
-    </div>
-  </div>
+    {/snippet}
+
+    {#snippet actions()}
+      <div class="item-menu">
+        <ToolbarMenu
+          label="Разделы и действия номенклатуры"
+          items={itemMenuItems}
+          triggerLabel={currentTabLabel}
+          triggerIcon={currentTabIcon}
+          menuAlign="end"
+        />
+      </div>
+    {/snippet}
+  </PageToolbar>
 
   {#if error}
     <div class="alert" role="alert">
@@ -293,24 +352,6 @@
       </div>
 
       <div class="card">
-        <div class="tabs">
-          <button type="button" class:active={tab === 'main'} onclick={() => (tab = 'main')}>
-            Основное
-          </button>
-          <button type="button" class:active={tab === 'levels'} onclick={() => (tab = 'levels')}>
-            Остатки
-          </button>
-          {#if isSet}
-            <button
-              type="button"
-              class:active={tab === 'composition'}
-              onclick={() => (tab = 'composition')}
-            >
-              Состав
-            </button>
-          {/if}
-        </div>
-
         {#if tab === 'main'}
           <div class="form">
             {#if itemTypes.length > 0}
@@ -513,80 +554,17 @@
     gap: var(--space-4);
   }
 
-  .hero {
-    padding: var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    box-shadow: var(--shadow-sm);
-  }
-
-  .head {
+  .item-meta {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
-  }
-
-  .icon-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
+    gap: var(--space-2);
     color: var(--text-description);
-    cursor: pointer;
-    transition: color 0.12s ease, border-color 0.12s ease;
-  }
-
-  .icon-btn:hover {
-    border-color: var(--primary-hover);
-    color: var(--primary-hover);
-  }
-
-  .back {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    cursor: pointer;
-    flex: 0 0 auto;
-  }
-
-  .back:hover {
-    border-color: var(--primary-hover);
-    color: var(--primary-hover);
-  }
-
-  .head-text {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    min-width: 0;
-  }
-
-  h1 {
-    margin: 0;
-    font-size: var(--font-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--text);
-    overflow-wrap: anywhere;
+    font-size: 13px;
   }
 
   .status {
-    display: inline-block;
-    vertical-align: middle;
-    margin-left: var(--space-2);
+    display: inline-flex;
+    align-items: center;
     padding: 0 7px;
     border-radius: 4px;
     font-size: 12px;
@@ -600,12 +578,15 @@
     color: var(--danger);
   }
 
-  .head-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex: 0 0 auto;
-    margin-left: auto;
+  .item-menu {
+    display: inline-flex;
+    min-width: 0;
+  }
+
+  @media (max-width: 480px) {
+    .item-menu :global(.trigger-label) {
+      display: none;
+    }
   }
 
   .layout {
@@ -806,32 +787,6 @@
     background: rgba(0, 0, 0, 0.55);
     color: #fff;
     font-size: 12px;
-  }
-
-  .tabs {
-    display: flex;
-    gap: var(--space-6);
-    border-bottom: 1px solid var(--border-secondary);
-  }
-
-  .tabs button {
-    padding: 12px 0;
-    border: none;
-    border-bottom: 2px solid transparent;
-    background: none;
-    color: var(--text);
-    font-size: 14px;
-    cursor: pointer;
-    transition: color 0.2s ease;
-  }
-
-  .tabs button:hover {
-    color: var(--primary);
-  }
-
-  .tabs button.active {
-    color: var(--primary);
-    border-bottom-color: var(--primary);
   }
 
   .form {
