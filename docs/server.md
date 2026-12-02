@@ -62,19 +62,21 @@ ssh crm7-server "cd /srv/projects/crm7-test && docker compose logs --tail=100 ph
 | crm7 | `siteix-ru/crm7` (`master`) | `C:\AI_Proects\crm7` |
 | GlowCRM | `siteix-ru/glowcrm` | `C:\AI_Proects\GlowCRM` |
 
-## Версии стендов crm7 (на 01 декабря 2026)
+## Версии стендов crm7 (на 02 декабря 2026)
 
 | Стенд | `CRM7_VERSION` в `.env` | Образ в контейнерах |
 | --- | --- | --- |
 | `crm7-k` | `1.8.17` | `crm7-app/web:1.8.17` (= `sha-372d6b3`) |
-| `crm7-test` | `sha-f6fadd8` | `crm7-app/web:sha-f6fadd8` |
+| `crm7-test` | `sha-d7e6fe7` | `crm7-app/web:sha-d7e6fe7` |
 | `crm7-demo` | `1.8.17` | `crm7-app/web:1.8.17` (те же digest) |
 
-`crm7-test` обновлён 01 декабря 2026: `build_images.py --tag sha-f6fadd8 --push`
-и `release_crm7.py --env test --tag sha-f6fadd8` (ветка
-`feature/stage-3.4.5-security-access-hardening`: модалка «Редактировать профиль» —
-тип клиента через shared `Select` + `bind`, валидация с `role="alert"` и анонсом,
-прилипающий футер «Отмена»/«Сохранить»; токены в общем `Modal`).
+`crm7-test` обновлён 02 декабря 2026: `build_images.py --skip-build --push --server root@172.30.173.240:22`
+и `release_crm7.py --env test --tag sha-d7e6fe7 --server root@172.30.173.240:22`
+(ветка `feature/stage-3.4.5-security-access-hardening`: единицы измерения/количество —
+снимки в заявках, цена по `PRICE_UNIT`, точность `DECIMAL(30,10)`, каталог `units`).
+При выкатке применены миграции `094–097`; health `{"status":"ok","database":"ok"}`.
+Публичный вход `www.crm7.ru:21023` из локальной сети недоступен — собрать/выкатить
+ можно через LAN-адрес `172.30.173.240` (alias `crm7-server`).
 
 Миграция `093_client_type.sql` применена на тест-стенде (`applied 93, pending 1` → `applied 94, pending 0`),
 health `ok`/`database ok`.
