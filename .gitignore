@@ -47,3 +47,6 @@ frontend/artifacts/
 # python
 __pycache__/
 *.pyc
+
+# локальная память агентов, не часть проекта
+.workbuddy-ai/
