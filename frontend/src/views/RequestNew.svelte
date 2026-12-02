@@ -17,14 +17,25 @@
   import { appSettings } from '../lib/stores/app-settings.svelte';
   import { cart } from '../lib/stores/cart.svelte';
   import { router } from '../lib/router.svelte';
-  import { withReturnTo } from '../lib/navigation-context';
+  import { normalizeReturnTo, withReturnTo } from '../lib/navigation-context';
   import { ITEMS_SORT_OPTIONS, sortItems, type ItemsSortKey } from '../lib/items-sort';
   import { formatPrice } from '../lib/format';
   import Button from '../lib/components/ui/Button.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
   import Input from '../lib/components/ui/Input.svelte';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import ItemsPicker from '../lib/components/requests/ItemsPicker.svelte';
+
+  interface RequestNewMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    disabled?: boolean;
+    separator?: boolean;
+    onclick: () => void;
+  }
 
   let subject = $state('');
   let body = $state('');
@@ -58,6 +69,10 @@ let paramsOpen = $state(true);
   const pricesEnabled = $derived(appSettings.pricesEnabled);
   const itemsPayload = $derived(JSON.stringify(itemRows));
 
+  const backHref = $derived(
+    normalizeReturnTo(router.current.query.get('returnTo'), null, router.current.path) ?? '/requests'
+  );
+
   type PickedClient = {
     id: number;
     name: string;
@@ -88,6 +103,46 @@ let paramsOpen = $state(true);
   const priceTypeRequired = $derived(
     pricesEnabled && priceTypes.length > 1 && priceTypeId === 0
   );
+
+  const menuItems = $derived.by((): RequestNewMenuItem[] => {
+    const noop = (): void => {};
+    const items: RequestNewMenuItem[] = [
+      {
+        id: 'back',
+        label: 'Назад к списку заявок',
+        icon: 'arrow-left',
+        onclick: () => router.navigate(backHref)
+      }
+    ];
+
+    const actions: RequestNewMenuItem[] = [];
+
+    if (canCreateClient) {
+      actions.push({
+        id: 'create-client',
+        label: 'Создать клиента',
+        icon: 'user-plus',
+        onclick: () => router.navigate('/clients/new')
+      });
+    }
+
+    if (draftId !== null) {
+      actions.push({
+        id: 'delete-draft',
+        label: 'Удалить черновик',
+        icon: 'trash',
+        disabled: draftBusy,
+        onclick: () => void removeDraft()
+      });
+    }
+
+    if (actions.length > 0) {
+      items.push({ id: 'sep-actions', label: '', separator: true, onclick: noop });
+      items.push(...actions);
+    }
+
+    return items;
+  });
 
   const PRISTINE_PAYLOAD = JSON.stringify({
     subject: '',
@@ -801,49 +856,23 @@ let paramsOpen = $state(true);
 </script>
 
 <section class="page">
-  <div class="page-hero">
-    <div class="head">
-      <a class="back" href="#/requests" title="К списку заявок" aria-label="К списку заявок">
-        <Icon name="arrow-left" size={16} />
-      </a>
-      <div class="head-text">
-        <h1>{draftId === null ? 'Новая заявка' : 'Черновик заявки'}</h1>
-        <p class="sub">Оформление заявки и добавление номенклатуры</p>
+  <PageToolbar
+    title={draftId === null ? 'Новая заявка' : 'Черновик заявки'}
+    description="Оформление заявки и добавление номенклатуры"
+    actionsLabel="Действия страницы"
+  >
+    {#snippet actions()}
+      <div class="page-menu">
+        <ToolbarMenu
+          label="Действия страницы"
+          items={menuItems}
+          triggerLabel="Действия"
+          triggerIcon="more"
+          menuAlign="end"
+        />
       </div>
-      {#if canCreateClient || draftId !== null}
-        <div class="head-actions">
-          {#if canCreateClient}
-            <a
-              class="page-icon-btn"
-              href="#/clients/new"
-              title="Создать клиента"
-              aria-label="Создать клиента"
-            >
-              <span class="create-client-icon">
-                <Icon name="user" size={16} />
-                <span class="create-client-plus" aria-hidden="true">
-                  <Icon name="plus" size={10} />
-                </span>
-              </span>
-            </a>
-          {/if}
-
-          {#if draftId !== null}
-            <button
-              type="button"
-              class="page-icon-btn danger"
-              title="Удалить черновик"
-              aria-label="Удалить черновик"
-              disabled={draftBusy}
-              onclick={() => void removeDraft()}
-            >
-              <Icon name="trash" size={18} />
-            </button>
-          {/if}
-        </div>
-      {/if}
-    </div>
-  </div>
+    {/snippet}
+  </PageToolbar>
 
   {#if draftLoading}
     <div class="card"><div class="center"><Spinner size={24} /></div></div>
@@ -1202,6 +1231,17 @@ let paramsOpen = $state(true);
     gap: var(--space-4);
   }
 
+  .page-menu {
+    display: inline-flex;
+    min-width: 0;
+  }
+
+  @media (max-width: 480px) {
+    .page-menu :global(.trigger-label) {
+      display: none;
+    }
+  }
+
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -1320,28 +1360,6 @@ let paramsOpen = $state(true);
 
   .client-search {
     position: relative;
-  }
-
-  .create-client-icon {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .create-client-plus {
-    position: absolute;
-    right: -6px;
-    bottom: -5px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text);
   }
 
   .client-search .text-input {
@@ -1900,10 +1918,6 @@ let paramsOpen = $state(true);
   }
 
   @media (max-width: 720px) {
-    .head .back {
-      align-self: flex-start;
-    }
-
     .add-label {
       display: none;
     }

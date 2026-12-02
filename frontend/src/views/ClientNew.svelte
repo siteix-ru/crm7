@@ -15,7 +15,16 @@
   import Input from '../lib/components/ui/Input.svelte';
   import Modal from '../lib/components/ui/Modal.svelte';
   import MultiSelect from '../lib/components/ui/MultiSelect.svelte';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
+
+  interface ClientNewMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    onclick: () => void;
+  }
 
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const innPattern = /^\d{10}(\d{2})?$/;
@@ -52,6 +61,15 @@
     priceTypes.map((type) => ({ value: String(type.id), label: type.title }))
   );
   const allowed = $derived(auth.level >= 10);
+
+  const menuItems = $derived.by((): ClientNewMenuItem[] => [
+    {
+      id: 'back',
+      label: 'Назад к списку клиентов',
+      icon: 'arrow-left',
+      onclick: () => router.navigate('/clients')
+    }
+  ]);
 
   onMount(() => {
     if (allowed) {
@@ -199,17 +217,23 @@
 </script>
 
 <section class="page">
-  <div class="page-hero">
-    <div class="head">
-      <a class="back" href="#/clients" title="К списку клиентов" aria-label="К списку клиентов">
-        <Icon name="arrow-left" size={16} />
-      </a>
-      <div>
-        <h1>Новый клиент</h1>
-        <p class="sub">Создание карточки и учётной записи клиента</p>
+  <PageToolbar
+    title="Новый клиент"
+    description="Создание карточки и учётной записи клиента"
+    actionsLabel="Действия страницы"
+  >
+    {#snippet actions()}
+      <div class="page-menu">
+        <ToolbarMenu
+          label="Действия страницы"
+          items={menuItems}
+          triggerLabel="Действия"
+          triggerIcon="more"
+          menuAlign="end"
+        />
       </div>
-    </div>
-  </div>
+    {/snippet}
+  </PageToolbar>
 
   {#if allowed}
     {#if actionError}
@@ -473,45 +497,15 @@
     gap: var(--space-4);
   }
 
-  .head {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-  }
-
-  .back {
+  .page-menu {
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 auto;
-    width: 32px;
-    height: 32px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--muted);
-    text-decoration: none;
-    transition: color 0.12s ease, border-color 0.12s ease;
+    min-width: 0;
   }
 
-  .back:hover {
-    border-color: var(--primary-hover);
-    color: var(--primary-hover);
-  }
-
-  h1 {
-    margin: 0;
-    font-size: var(--font-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--text);
-  }
-
-  .sub {
-    margin: 2px 0 0;
-    color: var(--muted);
-    font-size: 14px;
+  @media (max-width: 480px) {
+    .page-menu :global(.trigger-label) {
+      display: none;
+    }
   }
 
   .form {

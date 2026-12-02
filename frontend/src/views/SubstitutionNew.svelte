@@ -7,7 +7,16 @@
   import { router } from '../lib/router.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
+
+  interface SubstitutionNewMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    onclick: () => void;
+  }
 
   function iso(date: Date): string {
     const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -27,6 +36,15 @@
   let loading = $state(true);
   let busy = $state(false);
   let error = $state('');
+
+  const menuItems = $derived.by((): SubstitutionNewMenuItem[] => [
+    {
+      id: 'back',
+      label: 'Назад к замещениям',
+      icon: 'arrow-left',
+      onclick: () => router.navigate('/substitutions')
+    }
+  ]);
 
   onMount(() => {
     void load();
@@ -79,26 +97,23 @@
 </script>
 
 <section class="page">
-  <div class="page-hero">
-    <div class="head">
-      <button
-        type="button"
-        class="back"
-        title="Вернуться к замещениям"
-        aria-label="Вернуться к замещениям"
-        onclick={() => router.navigate('/substitutions')}
-      >
-        <Icon name="arrow-left" size={16} />
-      </button>
-      <div class="head-text">
-        <h1>Новое замещение</h1>
-        <p class="sub">
-          На время замещения заявки сотрудника передаются заместителю и автоматически
-          возвращаются, когда период закончится.
-        </p>
+  <PageToolbar
+    title="Новое замещение"
+    description="На время замещения заявки сотрудника передаются заместителю и автоматически возвращаются, когда период закончится."
+    actionsLabel="Действия страницы"
+  >
+    {#snippet actions()}
+      <div class="page-menu">
+        <ToolbarMenu
+          label="Действия страницы"
+          items={menuItems}
+          triggerLabel="Действия"
+          triggerIcon="more"
+          menuAlign="end"
+        />
       </div>
-    </div>
-  </div>
+    {/snippet}
+  </PageToolbar>
 
   {#if error}
     <div class="alert" role="alert">
@@ -176,52 +191,15 @@
     width: 100%;
   }
 
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .back {
+  .page-menu {
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    flex: 0 0 auto;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    cursor: pointer;
-  }
-
-  .back:hover {
-    border-color: var(--primary-hover);
-    color: var(--primary-hover);
-  }
-
-  .head-text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
     min-width: 0;
   }
 
-  h1 {
-    margin: 0;
-    font-size: var(--font-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--text);
-  }
-
-  .sub {
-    margin: 0;
-    font-size: 14px;
-    color: var(--text-description);
+  @media (max-width: 480px) {
+    .page-menu :global(.trigger-label) {
+      display: none;
+    }
   }
 
   .alert {

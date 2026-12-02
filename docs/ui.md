@@ -407,6 +407,21 @@
 - Заголовок `PageToolbar` переносит длинные слова без пробелов (`overflow-wrap: anywhere`),
   поэтому длинные ФИО и логины не выталкивают страницу по горизонтали.
 
+## Формы создания (CLI-NEW, STAFF-NEW, STAFF-SUBST-NEW, REQ-NEW)
+
+Страницы создания переведены на плоский `PageToolbar` с одним `ToolbarMenu` — без
+legacy-`.page-hero`, отдельной стрелки «Назад» и кнопок-иконок в шапке.
+
+- `title` — заголовок страницы; `description` — прежняя подпись из `.sub`;
+  `leading` и `meta` не используются — аватара и статуса тут нет.
+- В меню: «Назад к списку клиентов» / «Назад к списку сотрудников» /
+  «Назад к замещениям» / «Назад к списку заявок». У REQ-NEW дальше идут
+  «Создать клиента» и «Удалить черновик» (только при реальном черновике,
+  `disabled` во время удаления).
+- Триггер меню — `triggerLabel="Действия"`, иконка `more`; на ≤480 px подпись скрывается.
+- REQ-NEW учитывает `returnTo` из контекста навигации: пункт «Назад» считает адрес
+  через `normalizeReturnTo` (как STAFF-CARD и CLI-CARD), фолбэк — `/requests`.
+
 ## Типы клиентов
 
 Клиент бывает четырёх типов: `individual` (физлицо), `ip` (ИП), `self_employed` (самозанятый),
@@ -585,9 +600,8 @@ STAFF-SUBST, STK-IMPORT, REP-LIST):
 отдельную стрелку «Назад» и `tablist` из иконок-вкладок. Полный реестр и порядок волн
 переделки — в [`legacy-headers-migration-plan.md`](legacy-headers-migration-plan.md).
 
-Короткий список: PROFILE, REQ-NEW, CLI-NEW, STAFF-NEW, STAFF-SUBST-NEW, STAFF-SUBST-EDIT,
-STK-GROUP-NEW/EDIT, STK-PRICE-TYPE-NEW/EDIT, WH-VIEW, ABOUT. Плюс USER-PROFILE
-(`/users/:id`) — у него нет шапки `PageToolbar` вовсе.
+Короткий список: PROFILE, STAFF-SUBST-EDIT, STK-GROUP-NEW/EDIT, STK-PRICE-TYPE-NEW/EDIT,
+WH-VIEW, ABOUT. Плюс USER-PROFILE (`/users/:id`) — у него нет шапки `PageToolbar` вовсе.
 
 Страницы вне `AppShell` (`AUTH-*`, `LEGAL`, `NOT-FOUND`) — центрированные формы и справка;
 собственная шапка им не нужна.

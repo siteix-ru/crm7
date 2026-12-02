@@ -130,6 +130,7 @@ CI (GitHub Actions) гоняет `php -l`, `svelte-check`, `vitest`, `vite build
 - [`docs/stk-type-edit-header-plan.md`](docs/stk-type-edit-header-plan.md) — план переделки шапки STK-TYPE-EDIT/STK-TYPE-NEW на тот же каркас.
 - [`docs/stk-import-header-plan.md`](docs/stk-import-header-plan.md) — план замены tablist в шапке STK-IMPORT на одно `ToolbarMenu`.
 - [`docs/staff-card-header-plan.md`](docs/staff-card-header-plan.md) — план переделки шапки STAFF-CARD на `PageToolbar` + одно `ToolbarMenu`.
+- [`docs/wave1-new-pages-header-plan.md`](docs/wave1-new-pages-header-plan.md) — волна 1 плана legacy-шапок: CLI-NEW, STAFF-NEW, STAFF-SUBST-NEW, REQ-NEW на `PageToolbar` + одно `ToolbarMenu`.
 - [`docs/legacy-headers-migration-plan.md`](docs/legacy-headers-migration-plan.md) — реестр оставшихся legacy-шапок (9 страниц) и волны их переделки на эталонный каркас.
 - [`docs/reference-requests.md`](docs/reference-requests.md) — эталон раздела «Заявки» (REQ-LIST + REQ-CARD + модалки): контракты, антипаттерны и чек-лист приёмки для следующих разделов.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — процесс, ветки, PR, правила.
