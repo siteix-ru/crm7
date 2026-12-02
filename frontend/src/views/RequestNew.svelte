@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { ApiError } from '../lib/api/client';
-  import { qtyMin, qtyStep, roundToStep } from '../lib/qty';
+  import { conversionFactor, qtyMin, qtyStep, roundToStep, toStorage, unitSale, unitStorage } from '../lib/qty';
   import { createRequest, getRequest, listClients, previewRequestPrices, type CreateRequestItem, type CreateRequestPayload } from '../lib/api/requests';
   import { getClientCard } from '../lib/api/clients';
   import { listLevels } from '../lib/api/stocks';
@@ -287,13 +287,19 @@ let paramsOpen = $state(true);
     }
 
     if (query.get('from') === 'cart' && cart.items.length > 0) {
+      // Строка UI живёт в единице продажи; storage-количество посчитает requestItem().
       itemRows = cart.items.map((item) => ({
         warehouse_id: item.warehouseId,
         warehouse_name: item.warehouseName,
         stock_level_id: item.stockLevelId ?? null,
         name: item.name,
-        unit: item.unit,
-        quantity: item.quantity
+        unit: unitSale(item) || item.unit,
+        quantity: Number(item.quantity),
+        unit_sale: unitSale(item) || undefined,
+        unit_storage: unitStorage(item) || item.unit,
+        conversion_factor: conversionFactor(item),
+        qty_step: qtyStep(item),
+        qty_min: qtyMin(item)
       }));
     }
 
@@ -352,9 +358,17 @@ let paramsOpen = $state(true);
         warehouse_name: item.warehouse_name,
         stock_level_id: item.stock_level_id,
         name: item.name,
-        unit: item.unit,
+        unit: item.unit_sale || item.unit,
         description: item.description,
-        quantity: item.quantity
+        // В UI количество живёт в единице продажи (см. requestItem()).
+        quantity: item.quantity_sale ?? item.quantity,
+        quantity_sale: item.quantity_sale ?? item.quantity,
+        unit_sale: item.unit_sale || undefined,
+        unit_storage: item.unit_storage || item.unit,
+        qty_step: item.qty_step ?? undefined,
+        qty_min: item.qty_min ?? undefined,
+        conversion_factor: item.conversion_factor ?? undefined,
+        price_unit: item.price_unit ?? null
       }));
       const copiedTypeIds = new Set(
         detail.items
@@ -414,7 +428,10 @@ let paramsOpen = $state(true);
 
     const available = availableStock(row);
 
-    return available !== null && available < Number(row.quantity ?? 0);
+    // Остаток склада — в единице хранения, количество в строке — в единице продажи.
+    const needed = toStorage(Number(row.quantity ?? 0), conversionFactor(row));
+
+    return available !== null && available < needed;
   }
 
   function stockErrorText(row: CreateRequestItem): string {
@@ -429,13 +446,30 @@ let paramsOpen = $state(true);
       : `остаток: ${available.toLocaleString('ru-RU', { maximumFractionDigits: 3 })}`;
   }
 
+  /**
+   * Строка заявки в UI живёт в единице продажи (шаг/минимум — тоже).
+   * В API отправляем и количество продажи, и каноническое количество в
+   * единице хранения: сервер пересчитает его сам по номенклатуре.
+   */
+  function requestItem(row: CreateRequestItem): CreateRequestItem {
+    const quantitySale = Number(row.quantity ?? 0);
+
+    return {
+      ...row,
+      unit: unitStorage(row) || row.unit,
+      quantity: toStorage(quantitySale, conversionFactor(row)),
+      quantity_sale: quantitySale,
+      unit_sale: unitSale(row) || undefined
+    };
+  }
+
   function payload(): CreateRequestPayload {
     const base: CreateRequestPayload = {
       subject: subject.trim(),
       body: body.trim(),
       priority,
       price_type_id: priceTypeId > 0 ? priceTypeId : undefined,
-      items: itemRows
+      items: itemRows.map(requestItem)
     };
 
     return { ...base, client_id: clientId > 0 ? clientId : undefined };

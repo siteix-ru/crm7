@@ -17,17 +17,17 @@ export interface QtyMeta {
   unit?: string;
   unitStorage?: string;
   unitSale?: string;
-  qtyStep?: number;
-  qtyMin?: number;
-  conversionFactor?: number;
+  qtyStep?: number | null;
+  qtyMin?: number | null;
+  conversionFactor?: number | null;
   priceUnit?: string | null;
   // snake_case (backend / CartItem / StockLevel)
   unit_storage?: string;
   unit_sale?: string;
-  qty_step?: number;
-  qty_min?: number;
-  conversion_factor?: number;
-  sale_to_storage_factor?: number;
+  qty_step?: number | null;
+  qty_min?: number | null;
+  conversion_factor?: number | null;
+  sale_to_storage_factor?: number | null;
   price_unit?: string | null;
 }
 
@@ -102,4 +102,52 @@ export function parseQty(raw: string | number): number {
   }
   const value = Number(raw.replace(',', '.').trim());
   return Number.isFinite(value) ? value : NaN;
+}
+
+/** Позиция для расчёта суммы: количество в единице хранения и в единице продажи. */
+export interface PriceQtyInput extends QtyMeta {
+  quantity?: number;
+  quantity_storage?: number;
+  quantityStorage?: number;
+  quantity_sale?: number;
+  quantitySale?: number;
+}
+
+/**
+ * Количество, к которому применяется цена: `price` задана за `price_unit`
+ * (зеркалит api/src/Prices/PriceQuantity.php). Без снимков единиц — `quantity`.
+ */
+export function quantityForPrice(item: PriceQtyInput): number {
+  const m = item as Meta;
+  const storage = Number(m.quantity_storage ?? m.quantityStorage ?? m.quantity ?? 0);
+  const saleRaw = m.quantity_sale ?? m.quantitySale;
+
+  if (saleRaw === null || saleRaw === undefined) {
+    return Number.isFinite(storage) ? storage : 0;
+  }
+
+  const sale = Number(saleRaw);
+
+  if (!Number.isFinite(sale)) {
+    return Number.isFinite(storage) ? storage : 0;
+  }
+
+  const priceUnit = String(m.price_unit ?? m.priceUnit ?? '').trim();
+
+  if (priceUnit === '') {
+    return sale;
+  }
+
+  const saleUnit = String(m.unit_sale ?? m.unitSale ?? '').trim();
+  const storageUnit = String(m.unit_storage ?? m.unitStorage ?? '').trim();
+
+  if (saleUnit !== '' && priceUnit === saleUnit) {
+    return sale;
+  }
+
+  if (storageUnit !== '' && priceUnit === storageUnit) {
+    return Number.isFinite(storage) ? storage : 0;
+  }
+
+  return sale;
 }

@@ -4,11 +4,12 @@
   import { previewRequestPrices, type CreateRequestItem } from '../lib/api/requests';
   import { Sequence } from '../lib/async-sequence';
   import { buildPriceUpdates, cartItemKey } from '../lib/cart-prices';
+  import { cartItemToRequestItem } from '../lib/cart-request';
   import { appSettings } from '../lib/stores/app-settings.svelte';
   import { cart } from '../lib/stores/cart.svelte';
   import { router } from '../lib/router.svelte';
   import { formatPrice } from '../lib/format';
-  import { qtyMin, qtyStep, roundToStep } from '../lib/qty';
+  import { conversionFactor, qtyMin, qtyStep, quantityForPrice, roundToStep, toStorage, unitSale } from '../lib/qty';
   import Button from '../lib/components/ui/Button.svelte';
   import Modal from '../lib/components/ui/Modal.svelte';
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
@@ -32,14 +33,7 @@
   );
 
   function payload(): CreateRequestItem[] {
-    return cart.items.map((item) => ({
-      warehouse_id: item.warehouseId,
-      warehouse_name: item.warehouseName,
-      stock_level_id: item.stockLevelId ?? null,
-      name: item.name,
-      unit: item.unit,
-      quantity: item.quantity
-    }));
+    return cart.items.map(cartItemToRequestItem);
   }
 
   async function refreshPrices(): Promise<void> {
@@ -109,9 +103,19 @@
   function rowSum(index: number): number | null {
     const item = cart.items[index];
 
-    return item && item.price !== null && item.price !== undefined
-      ? Number((item.price * item.quantity).toFixed(2))
-      : null;
+    if (!item || item.price === null || item.price === undefined) {
+      return null;
+    }
+
+    const quantity = quantityForPrice({
+      price_unit: item.price_unit,
+      unit_sale: item.unit_sale ?? item.unit,
+      unit_storage: item.unit_storage ?? item.unit,
+      quantity_sale: item.quantity,
+      quantity_storage: toStorage(item.quantity, conversionFactor(item))
+    });
+
+    return Number((item.price * quantity).toFixed(2));
   }
 
   function quantityText(index: number): string {
@@ -122,8 +126,9 @@
     }
 
     const value = item.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 3 });
+    const unit = unitSale(item) || item.unit;
 
-    return item.unit ? `${value} ${item.unit}` : value;
+    return unit ? `${value} ${unit}` : value;
   }
 
   function announceQuantity(index: number): void {
@@ -312,7 +317,7 @@
                 aria-label={`Количество: ${item.name}, ${item.warehouseName}`}
                 onchange={(event) => setQuantityAt(index, event.currentTarget.value)}
               />
-              {#if item.unit}<span class="unit">{item.unit}</span>{/if}
+              {#if unitSale(item) || item.unit}<span class="unit">{unitSale(item) || item.unit}</span>{/if}
               <button
                 type="button"
                 class="step"

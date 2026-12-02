@@ -5,6 +5,7 @@
   import type { ItemGroup, StockLevel } from '../../api/types';
   import { appSettings } from '../../stores/app-settings.svelte';
   import { formatPrice, stockQuantityText } from '../../format';
+  import { conversionFactor, qtyMin, qtyStep, roundToStep, toStorage, unitSale } from '../../qty';
   import Button from '../ui/Button.svelte';
   import Icon from '../ui/Icon.svelte';
   import Modal from '../ui/Modal.svelte';
@@ -283,6 +284,8 @@
   function change(level: StockLevel, delta: number): void {
     const levelKey = key(activeId, level.name);
     const index = draft.findIndex((item) => key(item.warehouse_id, item.name) === levelKey);
+    const step = qtyStep(level);
+    const min = qtyMin(level);
 
     if (index === -1) {
       if (delta <= 0 || limitReached) {
@@ -290,24 +293,31 @@
       }
 
       const warehouse = warehouses.find((item) => item.id === activeId);
+      const quantity = roundToStep(Math.max(step, min), step, min);
 
       draft = [
         ...draft,
         {
           name: level.name,
-          unit: level.unit,
+          unit: unitSale(level) || level.unit,
           description: level.description,
-          quantity: delta,
+          quantity,
           warehouse_id: activeId,
           warehouse_name: warehouse?.name ?? '',
-          stock_level_id: level.id
+          stock_level_id: level.id,
+          unit_sale: unitSale(level),
+          unit_storage: level.unit_storage ?? level.unit,
+          qty_step: step,
+          qty_min: min,
+          conversion_factor: conversionFactor(level),
+          price_unit: level.price_unit ?? null
         }
       ];
 
       return;
     }
 
-    const next = Number(draft[index].quantity) + delta;
+    const next = roundToStep(Number(draft[index].quantity) + delta * step, step, min);
 
     if (next <= 0) {
       draft = draft.filter((_, position) => position !== index);
@@ -447,7 +457,7 @@
         </div>
         {#each levels as level (level.id)}
           {@const picked = quantity(level)}
-          {@const overStock = !appSettings.allowZeroStock && picked > level.quantity}
+          {@const overStock = !appSettings.allowZeroStock && toStorage(picked, conversionFactor(level)) > level.quantity}
           <div
             class="picker-row"
             class:picked={picked > 0}
@@ -497,7 +507,7 @@
                     −
                   </button>
                   <span class="pr-qty">
-                    {picked.toLocaleString('ru-RU', { maximumFractionDigits: 3 })}
+                    {picked.toLocaleString('ru-RU', { maximumFractionDigits: 3 })}{unitSale(level) ? ` ${unitSale(level)}` : ''}
                   </span>
                   <button
                     type="button"

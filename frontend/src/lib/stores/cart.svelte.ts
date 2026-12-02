@@ -1,4 +1,5 @@
 import { cartItemKey, type CartPriceUpdate } from '../cart-prices';
+import { conversionFactor, quantityForPrice, toStorage } from '../qty';
 
 export interface CartItem {
   warehouseId: number;
@@ -58,10 +59,22 @@ class CartStore {
   }
 
   get total(): number {
-    const sum = this.items.reduce(
-      (value, item) => value + (item.price ?? 0) * Number(item.quantity ?? 0),
-      0
-    );
+    const sum = this.items.reduce((value, item) => {
+      if (item.price === null || item.price === undefined) {
+        return value;
+      }
+
+      // Цена задана за price_unit; количество в корзине — в единице продажи.
+      const quantity = quantityForPrice({
+        price_unit: item.price_unit,
+        unit_sale: item.unit_sale ?? item.unit,
+        unit_storage: item.unit_storage ?? item.unit,
+        quantity_sale: item.quantity,
+        quantity_storage: toStorage(item.quantity, conversionFactor(item))
+      });
+
+      return value + item.price * quantity;
+    }, 0);
 
     return Number(sum.toFixed(2));
   }
@@ -194,7 +207,7 @@ class CartStore {
 
     const lines = this.items.map(
       (item) =>
-        `— ${item.name}: ${item.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 3 })} ${item.unit}`.trim() +
+        `— ${item.name}: ${item.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 3 })} ${item.unit_sale ?? item.unit}`.trim() +
         ` (${item.warehouseName})`
     );
 

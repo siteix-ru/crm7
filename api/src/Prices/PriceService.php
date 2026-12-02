@@ -424,14 +424,14 @@ final class PriceService
 
         $items = array_map(static function (array $item) use (&$total): array {
             $price = $item['price'] ?? null;
-            $quantity = (float) ($item['quantity'] ?? 0);
-            $sum = $price !== null ? round((float) $price * $quantity, 2) : null;
+            $sum = PriceQuantity::sum($item);
 
             if ($sum !== null) {
                 $total += $sum;
             }
 
             $item['price'] = $price !== null ? (float) $price : null;
+            $item['price_quantity'] = PriceQuantity::quantityForPrice($item);
             $item['sum'] = $sum;
 
             return $item;
@@ -457,10 +457,9 @@ final class PriceService
 
         foreach ($items as $item) {
             $price = $item['price'] ?? null;
-            $quantity = (float) ($item['quantity'] ?? 0);
             $rows[] = [
                 'price' => $price !== null ? (float) $price : null,
-                'sum' => $price !== null ? round((float) $price * $quantity, 2) : null,
+                'sum' => PriceQuantity::sum($item),
             ];
         }
 

@@ -578,8 +578,12 @@ final class RequestRepository
         }
 
         $stmt = Database::pdo()->prepare(
-            'INSERT INTO request_items (request_id, warehouse_id, warehouse_name, stock_level_id, name, unit, description, quantity, price, price_type_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO request_items (
+                request_id, warehouse_id, warehouse_name, stock_level_id, name, unit,
+                UNIT_STORAGE, UNIT_SALE, description, quantity, QUANTITY_STORAGE, QUANTITY_SALE,
+                CONVERSION_FACTOR, QTY_STEP, QTY_MIN, price, price_type_id, PRICE_UNIT
+             )
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
 
         foreach ($items as $item) {
@@ -590,10 +594,18 @@ final class RequestRepository
                 $item['stock_level_id'] ?? null,
                 $item['name'],
                 $item['unit'] ?? null,
+                ($item['unit_storage'] ?? '') !== '' ? $item['unit_storage'] : null,
+                ($item['unit_sale'] ?? '') !== '' ? $item['unit_sale'] : null,
                 ($item['description'] ?? '') !== '' ? $item['description'] : null,
                 $item['quantity'],
+                $item['quantity_storage'] ?? $item['quantity'],
+                $item['quantity_sale'] ?? null,
+                $item['conversion_factor'] ?? null,
+                $item['qty_step'] ?? null,
+                $item['qty_min'] ?? null,
                 $item['price'] ?? null,
                 $item['price_type_id'] ?? null,
+                ($item['price_unit'] ?? '') !== '' ? $item['price_unit'] : null,
             ]);
         }
     }
@@ -717,7 +729,9 @@ final class RequestRepository
         $placeholders = implode(',', array_fill(0, count($requestIds), '?'));
 
         $stmt = Database::pdo()->prepare(
-            'SELECT ID AS id, request_id, warehouse_id, warehouse_name, stock_level_id, name, unit, description, quantity, price, price_type_id
+            'SELECT ID AS id, request_id, warehouse_id, warehouse_name, stock_level_id, name, unit,
+                    UNIT_STORAGE, UNIT_SALE, description, quantity, QUANTITY_STORAGE, QUANTITY_SALE,
+                    CONVERSION_FACTOR, QTY_STEP, QTY_MIN, price, price_type_id, PRICE_UNIT
              FROM request_items
              WHERE request_id IN (' . $placeholders . ')
              ORDER BY ID ASC'
@@ -727,6 +741,10 @@ final class RequestRepository
         $result = [];
 
         foreach ($stmt->fetchAll() ?: [] as $row) {
+            $unitStorage = (string) ($row['UNIT_STORAGE'] ?? $row['unit'] ?? '');
+            $unitSale = (string) ($row['UNIT_SALE'] ?? '') !== '' ? (string) $row['UNIT_SALE'] : $unitStorage;
+            $quantity = (float) $row['quantity'];
+
             $result[(int) $row['request_id']][] = [
                 'id' => (int) $row['id'],
                 'warehouse_id' => $row['warehouse_id'] !== null ? (int) $row['warehouse_id'] : null,
@@ -734,10 +752,18 @@ final class RequestRepository
                 'stock_level_id' => $row['stock_level_id'] !== null ? (int) $row['stock_level_id'] : null,
                 'name' => (string) $row['name'],
                 'unit' => (string) ($row['unit'] ?? ''),
+                'unit_storage' => $unitStorage,
+                'unit_sale' => $unitSale,
                 'description' => (string) ($row['description'] ?? ''),
-                'quantity' => (float) $row['quantity'],
+                'quantity' => $quantity,
+                'quantity_storage' => $row['QUANTITY_STORAGE'] !== null ? (float) $row['QUANTITY_STORAGE'] : $quantity,
+                'quantity_sale' => $row['QUANTITY_SALE'] !== null ? (float) $row['QUANTITY_SALE'] : null,
+                'conversion_factor' => $row['CONVERSION_FACTOR'] !== null ? (float) $row['CONVERSION_FACTOR'] : 1.0,
+                'qty_step' => $row['QTY_STEP'] !== null ? (float) $row['QTY_STEP'] : null,
+                'qty_min' => $row['QTY_MIN'] !== null ? (float) $row['QTY_MIN'] : null,
                 'price' => $row['price'] !== null ? (float) $row['price'] : null,
                 'price_type_id' => $row['price_type_id'] !== null ? (int) $row['price_type_id'] : null,
+                'price_unit' => ($row['PRICE_UNIT'] ?? '') !== '' ? (string) $row['PRICE_UNIT'] : null,
             ];
         }
 

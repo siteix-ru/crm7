@@ -1,6 +1,6 @@
 # Спека: единицы хранения/продажи и контрол количества номенклатуры
 
-Статус: **ФАЗА 1 ЧАСТИЧНО РЕАЛИЗОВАНА** (см. §Реализовано). Дата: 2026-12-01.
+Статус: **ФАЗА 2 РЕАЛИЗОВАНА** (Фаза 1 — см. §Реализовано, Фаза 2 — §Реализовано: Фаза 2). Дата: 2026-12-02.
 
 Источник: запрос пользователя. Контекст: на `/cart` ввод `0` сейчас поднимается до `0.001`
 (`cart.svelte.ts` `Math.max(0.001, ...)`), минимальный шаг/единица **захардкожены**
@@ -62,6 +62,46 @@
 - **`nomenclature_composition`, `set`, лоты `track_lots`, per-warehouse `stock_levels`, `units`-каталог** = Фазы 2–3 (§5/§8/§11).
 - **`0→удалить` в `RequestCard`/`RequestNew`** не добавлено (в `RequestCard` `quantity<=0` отклоняется); в корзине работает.
 - `stock.allow_zero`, `stock_reserve_enabled`, `sales_enabled`, `Decimal`, `EPSILON`, `QUANTITY_AVAILABLE>=0`, `QUANTITY>0` не трогались.
+
+### Реализовано: Фаза 2 (снимки в БД + цена по `PRICE_UNIT`)
+
+**Backend**
+
+- **`095_request_items_qty_snapshots.sql`** (аддитивная): `UNIT_STORAGE`,`UNIT_SALE`,`QUANTITY_STORAGE`,`QUANTITY_SALE`,
+  `CONVERSION_FACTOR`,`QTY_STEP`,`QTY_MIN`,`PRICE_UNIT` в `request_items`; backfill существующих строк
+  (`QUANTITY_STORAGE=quantity`, `UNIT_*=unit`, `CONVERSION_FACTOR=1`). Применена на `crm_local`.
+- **`RequestRepository::createItems`/`itemsForRequests`**: пишут/читают все снимки; `unit_storage`/`unit_sale`/`quantity_sale`
+  отдаются в API (fallback на `unit`/`quantity` для старых строк).
+- **`RequestService::applyQtyRules`**: `price_unit` (default `unit_sale`) попадает в снимки; исправлен латентный TypeError:
+  `UnitConversion::roundToStep()` возвращает строку, теперь приводится к `float` перед `toStorage()`
+  (путь `quantity_sale` раньше не вызывался, поэтому баг не проявлялся).
+- **`RequestService::itemLine`**: текст позиции показывает количество в единице продажи, когда она отличается от единицы
+  хранения (иначе — как раньше, в storage).
+- **`App\Prices\PriceQuantity`** (новый): `quantityForPrice()` — `price_unit == unit_sale → quantity_sale`,
+  `== unit_storage → quantity_storage`, пусто → `quantity_sale ?? quantity`, неизвестная единица → `quantity_sale`; `sum()`.
+- **`PriceService::decorateItems`/`previewRows`** считают сумму через `PriceQuantity`, в позицию добавлен `price_quantity`.
+  При выключенных ценах — прежний `null`.
+
+**Frontend**
+
+- **`lib/cart-request.ts`** (новый): `cartItemToRequestItem()` — корзина хранит количество в единице продажи, в API уходят
+  `quantity_sale` + `unit_sale` + каноническое `quantity` (storage).
+- **`Cart`** — `payload()` через `cartItemToRequestItem`; итог/текст позиции — в единице продажи.
+- **`RequestNew`/`ItemsPicker`** — позиции из подборщика и из корзины несут снимки единиц; проверка остатка сравнивает
+  в одной единице.
+- **`RequestCard`** — `qtyText` показывает единицу продажи; модал количества работает в единице продажи (`qty_step/qty_min`
+  из позиции), `itemPayload` отправляет `quantity_sale` + пересчитанный storage; `openPicker`/`itemsMatchDetail` сравнивают
+  позиции в единице продажи (иначе любая позиция с `unit_sale != unit_storage` считалась изменённой).
+- **`lib/qty.ts`**: `quantityForPrice()` (зеркало PHP) + `QtyMeta` принимает `null` для `qty_step/qty_min/factor`.
+
+**Проверки**
+
+- `api/tests/price-unit-quantity.php` — 11 проверок (BC, backfill, sale/storage/unknown `price_unit`, `price=null`, мусор).
+- `frontend/src/lib/cart-request.test.ts` — 8 тестов (BC, конвертация, округление, `quantityForPrice`).
+- Локальный стенд (`crm_local`, временные данные, затем откат): `price_unit=коробка`, `0.5 коробки`, цена 100 →
+  `sum=50`; `price_unit=шт`, `5 шт` → `sum=500`; BC-запрос только с `quantity=5` → `sum=50`.
+  `createItems`/`itemsForRequests` — снимки читаются обратно без потерь.
+- `npm run check` 0/0, `npm test` 303, `npm run build` OK, `php -l` чисто.
 
 ### **Честная находка: точность хранения `decimal(20,5)`**
 
@@ -378,7 +418,9 @@ quantity_storage = round_storage( quantity_sale * sale_to_storage_factor )
   frontend `ItemEdit`/`ItemCard`, `QuantityInput`+`qty.ts`, Cart per-item + `0→удалить→qty_min`, `RequestNew/ItemsPicker`, `RequestCard`;
   defaults = текущее поведение (`UNIT` both, step/min `0.001`, factor `1`, `price_unit=UNIT`) → **старые данные/клиенты не ломаются**;
   тонны→граммы / литры→мл-по-1 работают через `unit_storage`,`unit_sale`,`factor`. `check+test+build`, `php -l`, `migrate`, `cart.test.ts`, `docs`.
-- **Фаза 2.** `request_items`-снимки + `quantity_sale`-input; полный `PricingService`; `422`-коды; `RequestCard`; e2e.
+- **Фаза 2 — реализована (2026-12-02).** `request_items`-снимки (`095`), `quantity_sale`-input, `PriceQuantity`/`PriceService`,
+  `RequestCard`, `Cart`/`RequestNew`/`ItemsPicker`, `price-unit-quantity.php`, `cart-request.test.ts`. Не входит: `422`-коды
+  сверх существующих, e2e-сценарий.
 - **Фаза 3.** `units`-каталог + `dimension`; `default.*`; per-warehouse `stock_levels`; конвертация комплектов; лоты; ре-миграция.
 - **Фаза 4.** `QuantityInput`-доки, `docs/reference-requests.md`, `docs/ui.md`, `docs/architecture.md`, `docs/list-rollout.md`,
   `AGENTS.md`, a11y/e2e, feature-flag, rollback, `design-review`.

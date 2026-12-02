@@ -179,12 +179,16 @@ final class RequestService
         $qtyMin = (float) $q['qty_min'];
         $unitStorage = (string) $q['unit_storage'] !== '' ? (string) $q['unit_storage'] : (string) ($item['unit'] ?? '');
         $unitSale = (string) $q['unit_sale'] !== '' ? (string) $q['unit_sale'] : $unitStorage;
+        $priceUnit = trim((string) ($q['price_unit'] ?? ''));
+        $priceUnit = $priceUnit !== '' ? $priceUnit : $unitSale;
 
         $hasSale = isset($item['quantity_sale']) && $item['quantity_sale'] !== null;
 
         if ($hasSale) {
             // Канонический `quantity` из единицы продажи.
-            $saleQty = \App\Stocks\UnitConversion::roundToStep((float) $item['quantity_sale'], $qtyStep, $qtyMin);
+            // UnitConversion возвращает каноничную строку с 5 знаками — приводим к float,
+            // дальше toStorage() принимает только float.
+            $saleQty = (float) \App\Stocks\UnitConversion::roundToStep((float) $item['quantity_sale'], $qtyStep, $qtyMin);
             $quantityStorage = (float) \App\Stocks\UnitConversion::toStorage($saleQty, $factor);
         } else {
             // BC: `quantity` уже в единице хранения.
@@ -202,12 +206,14 @@ final class RequestService
         return array_merge($item, [
             'quantity' => $quantityStorage,
             'unit' => $unitStorage !== '' ? $unitStorage : (string) ($item['unit'] ?? ''),
+            'quantity_storage' => $quantityStorage,
             'quantity_sale' => $saleQty,
             'unit_sale' => $unitSale,
             'unit_storage' => $unitStorage,
             'conversion_factor' => $factor,
             'qty_step' => $qtyStep,
             'qty_min' => $qtyMin,
+            'price_unit' => $priceUnit,
         ]);
     }
 
@@ -243,10 +249,20 @@ final class RequestService
 
     private function itemLine(array $item): string
     {
-        $unit = (string) ($item['unit'] ?? '') !== '' ? ' ' . $item['unit'] : '';
+        // Показываем количество в единице продажи, если она отличается от единицы хранения
+        // (docs/quantity-units-spec.md, Фаза 2: снимки unit_sale/quantity_sale).
+        $unitStorage = trim((string) ($item['unit_storage'] ?? $item['unit'] ?? ''));
+        $unitSale = trim((string) ($item['unit_sale'] ?? ''));
+        $quantitySale = isset($item['quantity_sale']) ? (float) $item['quantity_sale'] : null;
+        $useSale = $quantitySale !== null && $unitSale !== '' && $unitSale !== $unitStorage;
+
+        $quantity = $useSale ? (float) $quantitySale : (float) $item['quantity'];
+        $unitName = $useSale ? $unitSale : $unitStorage;
+
+        $unit = $unitName !== '' ? ' ' . $unitName : '';
         $warehouse = (string) ($item['warehouse_name'] ?? '') !== '' ? ' (' . $item['warehouse_name'] . ')' : '';
 
-        return '— ' . $item['name'] . ': ' . $this->quantityText((float) $item['quantity']) . $unit . $warehouse;
+        return '— ' . $item['name'] . ': ' . $this->quantityText($quantity) . $unit . $warehouse;
     }
 
     private function quantityText(float $quantity): string

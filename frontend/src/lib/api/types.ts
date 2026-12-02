@@ -781,6 +781,17 @@ export interface RequestItemRow {
   price: number | null;
   price_type_id: number | null;
   sum: number | null;
+  /** Снимки единиц/количества (docs/quantity-units-spec.md, Фаза 2). */
+  unit_storage?: string;
+  unit_sale?: string;
+  quantity_storage?: number;
+  quantity_sale?: number | null;
+  conversion_factor?: number;
+  qty_step?: number | null;
+  qty_min?: number | null;
+  price_unit?: string | null;
+  /** Количество, к которому применена цена. */
+  price_quantity?: number;
 }
 
 export interface ViewEntry {

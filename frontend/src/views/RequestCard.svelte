@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { ApiError, downloadFromApi } from '../lib/api/client';
-  import { qtyMin, qtyStep, roundToStep } from '../lib/qty';
+  import { conversionFactor, qtyMin, qtyStep, roundToStep, toStorage } from '../lib/qty';
   import { listMessages, markThreadRead, sendMessage } from '../lib/api/chat';
   import {
     addActivity,
@@ -277,6 +277,8 @@
   let itemModalName = $state('');
   let itemModalUnit = $state('');
   let itemModalQty = $state(1);
+  let itemModalStep = $state(0.001);
+  let itemModalMin = $state(0.001);
   let itemModalError = $state('');
   let expandedItems = $state<Set<number>>(new Set());
   let descriptionExpanded = $state(false);
@@ -295,9 +297,16 @@
   }
 
   function qtyText(item: RequestItemRow): string {
-    const value = item.quantity.toLocaleString('ru-RU', { maximumFractionDigits: 3 });
+    // Показываем количество в единице продажи, если она отличается от единицы хранения
+    // (docs/quantity-units-spec.md, Фаза 2).
+    const unitStorage = item.unit_storage || item.unit;
+    const unitSale = item.unit_sale || unitStorage;
+    const useSale = unitSale !== unitStorage && item.quantity_sale !== null && item.quantity_sale !== undefined;
+    const quantity = useSale ? Number(item.quantity_sale) : item.quantity;
+    const unit = useSale ? unitSale : unitStorage;
+    const value = quantity.toLocaleString('ru-RU', { maximumFractionDigits: 3 });
 
-    return item.unit ? `${value} ${item.unit}` : value;
+    return unit ? `${value} ${unit}` : value;
   }
 
   function toggleItemDescription(itemId: number): void {
@@ -313,16 +322,26 @@
   }
 
   function openItemModal(item: RequestItemRow): void {
+    const storageUnit = item.unit_storage || item.unit;
+    const saleUnit = item.unit_sale || storageUnit;
+    const useSale = saleUnit !== storageUnit && item.quantity_sale !== null && item.quantity_sale !== undefined;
+
     itemModalId = item.id;
     itemModalName = item.name;
-    itemModalUnit = item.unit;
-    itemModalQty = item.quantity;
+    itemModalUnit = useSale ? saleUnit : storageUnit;
+    itemModalQty = useSale ? Number(item.quantity_sale) : item.quantity;
+    itemModalStep = qtyStep(item as never);
+    itemModalMin = qtyMin(item as never);
     itemModalError = '';
     itemModalOpen = true;
   }
 
   function changeItemQty(delta: number): void {
-    itemModalQty = Math.max(0.001, Number(itemModalQty ?? 0) + delta);
+    const step = itemModalStep;
+    const min = itemModalMin;
+    const next = Number(itemModalQty ?? 0) + delta * step;
+
+    itemModalQty = roundToStep(Math.max(min, next), step, min);
   }
 
   function itemPayload(overrides: Map<number, number>, skipId = 0): CreateRequestItem[] {
@@ -332,15 +351,38 @@
 
     return detail.items
       .filter((item) => item.id !== skipId)
-      .map((item) => ({
-        warehouse_id: item.warehouse_id,
-        warehouse_name: item.warehouse_name,
-        stock_level_id: item.stock_level_id,
-        name: item.name,
-        unit: item.unit,
-        description: item.description,
-        quantity: overrides.has(item.id) ? Number(overrides.get(item.id)) : item.quantity
-      }))
+      .map((item) => {
+        const storageUnit = item.unit_storage || item.unit;
+        const saleUnit = item.unit_sale || storageUnit;
+        const base: CreateRequestItem = {
+          warehouse_id: item.warehouse_id,
+          warehouse_name: item.warehouse_name,
+          stock_level_id: item.stock_level_id,
+          name: item.name,
+          unit: storageUnit,
+          description: item.description,
+          quantity: item.quantity
+        };
+
+        if (!overrides.has(item.id)) {
+          return base;
+        }
+
+        // Значение из модала задано в единице продажи: отправляем и её, и
+        // каноническое количество в единице хранения (docs/quantity-units-spec.md).
+        const quantitySale = Number(overrides.get(item.id));
+
+        if (saleUnit !== storageUnit) {
+          return {
+            ...base,
+            quantity: toStorage(quantitySale, conversionFactor(item)),
+            quantity_sale: quantitySale,
+            unit_sale: saleUnit
+          };
+        }
+
+        return { ...base, quantity: quantitySale };
+      })
       .filter((item) => item.quantity > 0);
   }
 
@@ -402,17 +444,43 @@
       return false;
     }
 
-    const current = detail.items.map((item) => ({
+    // Сравниваем в терминах единицы продажи (как показывает подборщик),
+    // иначе любая позиция с unit_sale != unit_storage считалась бы изменённой.
+    const pick = (item: {
+      name: string;
+      unit: string;
+      quantity: number;
+      warehouse_id: number | null;
+      warehouse_name: string;
+      description?: string;
+      stock_level_id?: number | null;
+    }) => ({
       name: item.name,
       unit: item.unit,
-      quantity: item.quantity,
+      quantity: Number(item.quantity),
       warehouse_id: item.warehouse_id,
       warehouse_name: item.warehouse_name,
-      description: item.description,
-      stock_level_id: item.stock_level_id
-    }));
+      description: item.description ?? '',
+      stock_level_id: item.stock_level_id ?? null
+    });
 
-    return JSON.stringify(current) === JSON.stringify(items);
+    const current = detail.items.map((item) => {
+      const storageUnit = item.unit_storage || item.unit;
+      const saleUnit = item.unit_sale || storageUnit;
+      const useSale = saleUnit !== storageUnit && item.quantity_sale !== null && item.quantity_sale !== undefined;
+
+      return pick({
+        name: item.name,
+        unit: useSale ? saleUnit : storageUnit,
+        quantity: useSale ? Number(item.quantity_sale) : item.quantity,
+        warehouse_id: item.warehouse_id,
+        warehouse_name: item.warehouse_name,
+        description: item.description,
+        stock_level_id: item.stock_level_id
+      });
+    });
+
+    return JSON.stringify(current) === JSON.stringify(items.map(pick));
   }
 
   async function applyPickerItems(items: CreateRequestItem[]): Promise<boolean> {
@@ -1599,15 +1667,25 @@
     }
 
     pickerVersion = detail.request.version;
-    itemRows = detail.items.map((item) => ({
-      name: item.name,
-      unit: item.unit,
-      quantity: item.quantity,
-      warehouse_id: item.warehouse_id,
-      warehouse_name: item.warehouse_name,
-      description: item.description,
-      stock_level_id: item.stock_level_id
-    }));
+    itemRows = detail.items.map((item) => {
+      const storageUnit = item.unit_storage || item.unit;
+      const saleUnit = item.unit_sale || storageUnit;
+      const useSale = saleUnit !== storageUnit && item.quantity_sale !== null && item.quantity_sale !== undefined;
+
+      return {
+        name: item.name,
+        unit: useSale ? saleUnit : storageUnit,
+        quantity: useSale ? Number(item.quantity_sale) : item.quantity,
+        warehouse_id: item.warehouse_id,
+        warehouse_name: item.warehouse_name,
+        description: item.description,
+        stock_level_id: item.stock_level_id,
+        unit_sale: item.unit_sale ?? undefined,
+        unit_storage: item.unit_storage ?? undefined,
+        conversion_factor: item.conversion_factor ?? undefined,
+        price_unit: item.price_unit ?? null
+      };
+    });
     pickerOpen = true;
   }
 

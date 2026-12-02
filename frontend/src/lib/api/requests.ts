@@ -160,7 +160,17 @@ export interface CreateRequestItem {
   name: string;
   unit: string;
   description?: string;
+  /** Количество в единице хранения (каноническое, BC). */
   quantity: number;
+  /** Количество в единице продажи; сервер пересчитает `quantity` (docs/quantity-units-spec.md). */
+  quantity_sale?: number;
+  unit_sale?: string;
+  /** UI-метаданные позиции (шаг/минимум/конвертация). Сервер их не читает — берёт из номенклатуры. */
+  unit_storage?: string;
+  qty_step?: number;
+  qty_min?: number;
+  conversion_factor?: number;
+  price_unit?: string | null;
 }
 
 export interface NewClientPayload {
