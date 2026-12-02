@@ -433,7 +433,7 @@ try {
 } finally {
     $res->unlock($r11);
 }
-check((string) $pdo->query("SELECT QUANTITY FROM stock_levels WHERE ID=$legacyLevelId")->fetchColumn() === '40.00000', 'idem legacy TRACK_LOTS=0 reservation unchanged', $failures);
+check(Decimal::compare(Decimal::parse((string) $pdo->query("SELECT QUANTITY FROM stock_levels WHERE ID=$legacyLevelId")->fetchColumn()), '40.00000') === 0, 'idem legacy TRACK_LOTS=0 reservation unchanged', $failures);
 check($registryCount('idem-none') === 0, 'idem legacy path writes no claim', $failures);
 
 // --- AUD-01: lot identity must follow the database collation ----------------

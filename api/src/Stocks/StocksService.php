@@ -3212,9 +3212,9 @@ final class StocksService
                 'prices' => $prices,
             ];
             if ($columns['quantity'] !== null && $quantity !== null) {
-                // Legacy cells arrive as float; canonicalize to DECIMAL(20,5)
+                // Legacy cells arrive as float; canonicalize to DECIMAL(30,10)
                 // with the same rounding MySQL applied when the float was bound.
-                $rowData['quantity'] = Decimal::parse(number_format($quantity, 5, '.', ''));
+                $rowData['quantity'] = Decimal::parse(number_format($quantity, UnitConversion::STORAGE_PRECISION, '.', ''));
             }
             $rows[] = $rowData;
         }
@@ -3296,7 +3296,7 @@ final class StocksService
                 'stock' => $stockName,
                 'item' => $itemName,
                 'unit' => $unit,
-                'quantity' => Decimal::parse(number_format($quantity, 5, '.', '')),
+                'quantity' => Decimal::parse(number_format($quantity, UnitConversion::STORAGE_PRECISION, '.', '')),
                 'physical_quantity' => null,
                 'prices' => [],
             ];

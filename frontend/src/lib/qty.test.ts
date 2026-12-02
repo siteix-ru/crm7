@@ -19,13 +19,15 @@ describe('qty helpers', () => {
   });
 
   it('converts sale <-> storage', () => {
-    // литры хранение, мл продажа по 1 ml: 1 l = 1000 ml -> 1 ml = 1e-3 l (влезает в decimal(20,5))
+    // литры хранение, мл продажа по 1 ml: 1 l = 1000 ml -> 1 ml = 1e-3 l
     expect(toStorage(1, 1e-3)).toBeCloseTo(1e-3, 9);
     expect(toStorage(1, 1e-3)).toBe(0.001);
     expect(toStorage(1000, 1e-3)).toBe(1);
     expect(fromStorage(1, 1e-3)).toBe(1000); // 1 l -> 1000 ml
-    // тонны хранение, граммы продажа: 1 t = 1e6 g -> 1 g = 1e-6 t; decimal(20,5) -> 0 на 5 знаках
-    expect(toStorage(1, 1e-6)).toBe(0);
+    // тонны хранение, граммы продажа: 1 t = 1e6 g -> 1 g = 1e-6 t.
+    // С точностью 10 знаков (DECIMAL(30,10)) значение сохраняется, а не обнуляется.
+    expect(toStorage(1, 1e-6)).toBe(0.000001);
+    expect(fromStorage(0.000001, 1e-6)).toBe(1);
     expect(toStorage(1000, 1e-6)).toBeCloseTo(1e-3, 9); // 1 kg = 1000 g -> 1e-3 t
   });
 

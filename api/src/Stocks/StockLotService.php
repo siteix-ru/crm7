@@ -132,7 +132,7 @@ final class StockLotService
     {
         $this->assertLotsInitialized($levelId);
         $stmt = Database::pdo()->prepare(
-            'SELECT CAST(COALESCE(SUM(QUANTITY_AVAILABLE), 0) AS DECIMAL(20,5)) FROM stock_lots WHERE STOCK_LEVEL_ID = ?'
+            'SELECT CAST(COALESCE(SUM(QUANTITY_AVAILABLE), 0) AS DECIMAL(30,10)) FROM stock_lots WHERE STOCK_LEVEL_ID = ?'
         );
         $stmt->execute([$levelId]);
         $available = Decimal::parse((string) $stmt->fetchColumn());
@@ -986,7 +986,7 @@ final class StockLotService
 
     private function levelAvailable(int $levelId): string
     {
-        $stmt = Database::pdo()->prepare('SELECT CAST(QUANTITY AS DECIMAL(20,5)) FROM stock_levels WHERE ID = ? LIMIT 1');
+        $stmt = Database::pdo()->prepare('SELECT CAST(QUANTITY AS DECIMAL(30,10)) FROM stock_levels WHERE ID = ? LIMIT 1');
         $stmt->execute([$levelId]);
         $value = $stmt->fetchColumn();
 

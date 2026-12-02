@@ -192,7 +192,7 @@ final class RequestService
             $quantityStorage = (float) \App\Stocks\UnitConversion::toStorage($saleQty, $factor);
         } else {
             // BC: `quantity` уже в единице хранения.
-            $quantityStorage = round((float) $item['quantity'], 5);
+            $quantityStorage = round((float) $item['quantity'], \App\Stocks\UnitConversion::STORAGE_PRECISION);
             $saleQty = (float) \App\Stocks\UnitConversion::fromStorage($quantityStorage, $factor);
         }
 
@@ -337,7 +337,7 @@ final class RequestService
                 continue;
             }
 
-            if (abs((float) $beforeMap[$key]['quantity'] - (float) $item['quantity']) > 0.00001) {
+            if (abs((float) $beforeMap[$key]['quantity'] - (float) $item['quantity']) > 1e-9) {
                 $changed[] = ['before' => $beforeMap[$key], 'after' => $item];
             }
         }
@@ -1455,7 +1455,7 @@ final class RequestService
                 return true;
             }
 
-            if (abs((float) $beforeMap[$key]['quantity'] - (float) $item['quantity']) > 0.00001) {
+            if (abs((float) $beforeMap[$key]['quantity'] - (float) $item['quantity']) > 1e-9) {
                 return true;
             }
         }

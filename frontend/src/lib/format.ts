@@ -126,7 +126,8 @@ export function stockQuantityText(quantity: number, unit = ''): string {
     return STOCK_ON_ORDER_TEXT;
   }
 
-  const value = quantity.toLocaleString('ru-RU', { maximumFractionDigits: 3 });
+  // Точность хранения — 10 знаков (DECIMAL(30,10)); 1 г в тоннах = 0.000001.
+  const value = quantity.toLocaleString('ru-RU', { maximumFractionDigits: 10 });
 
   return unit ? `${value} ${unit}` : value;
 }

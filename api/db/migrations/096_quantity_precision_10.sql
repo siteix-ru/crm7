@@ -1,0 +1,57 @@
+-- 096: точность количества 5 -> 10 знаков (docs/quantity-units-spec.md, Фаза 3).
+--
+-- Зачем: «хранится в тоннах, продаётся в граммах» даёт factor = 1e-6,
+-- т.е. 1 г = 0.000001 т. При DECIMAL(20,5) такое количество округляется до нуля.
+-- 10 знаков покрывают 1e-6 с запасом (0.1 мкг в тоннах) и не меняют
+-- существующие значения — расширение scale только добавляет нули.
+--
+-- Меняются только количественные колонки; цены (20,2) и факторы (20,9)
+-- не трогаем: factor 1e-6 уже помещается в 9 знаков.
+--
+-- ВАЖНО: CAST(... AS DECIMAL(20,5)) в коде тоже переведён на (30,10),
+-- иначе мелкие количества снова обрезались бы при чтении.
+
+ALTER TABLE `nomenclature`
+    MODIFY COLUMN `QTY_STEP` DECIMAL(30,10) NOT NULL DEFAULT 0.0010000000,
+    MODIFY COLUMN `QTY_MIN` DECIMAL(30,10) NOT NULL DEFAULT 0.0010000000;
+
+ALTER TABLE `nomenclature_composition`
+    MODIFY COLUMN `QUANTITY` DECIMAL(30,10) NOT NULL DEFAULT 1.0000000000;
+
+ALTER TABLE `request_items`
+    MODIFY COLUMN `quantity` DECIMAL(30,10) NOT NULL DEFAULT 0.0000000000,
+    MODIFY COLUMN `QUANTITY_STORAGE` DECIMAL(30,10) NULL DEFAULT NULL,
+    MODIFY COLUMN `QUANTITY_SALE` DECIMAL(30,10) NULL DEFAULT NULL,
+    MODIFY COLUMN `QTY_STEP` DECIMAL(30,10) NULL DEFAULT NULL,
+    MODIFY COLUMN `QTY_MIN` DECIMAL(30,10) NULL DEFAULT NULL;
+
+ALTER TABLE `stock_levels`
+    MODIFY COLUMN `QUANTITY` DECIMAL(30,10) NULL DEFAULT 0.0000000000;
+
+ALTER TABLE `stock_levels_backup`
+    MODIFY COLUMN `QUANTITY` DECIMAL(30,10) NULL DEFAULT 0.0000000000;
+
+ALTER TABLE `stock_reservations`
+    MODIFY COLUMN `quantity` DECIMAL(30,10) NOT NULL DEFAULT 0.0000000000;
+
+ALTER TABLE `stock_lots`
+    MODIFY COLUMN `QUANTITY_AVAILABLE` DECIMAL(30,10) NOT NULL DEFAULT 0.0000000000,
+    MODIFY COLUMN `QUANTITY_RESERVED` DECIMAL(30,10) NOT NULL DEFAULT 0.0000000000;
+
+ALTER TABLE `stock_lot_reservations`
+    MODIFY COLUMN `QUANTITY` DECIMAL(30,10) NOT NULL;
+
+ALTER TABLE `stock_issue_operations`
+    MODIFY COLUMN `QUANTITY` DECIMAL(30,10) NOT NULL,
+    MODIFY COLUMN `REVERSED_QUANTITY` DECIMAL(30,10) NOT NULL DEFAULT 0.0000000000;
+
+ALTER TABLE `stock_issue_lines`
+    MODIFY COLUMN `QUANTITY` DECIMAL(30,10) NOT NULL,
+    MODIFY COLUMN `REVERSED_QUANTITY` DECIMAL(30,10) NOT NULL DEFAULT 0.0000000000;
+
+ALTER TABLE `stock_lot_movements`
+    MODIFY COLUMN `QUANTITY` DECIMAL(30,10) NOT NULL,
+    MODIFY COLUMN `AVAILABLE_BEFORE` DECIMAL(30,10) NOT NULL,
+    MODIFY COLUMN `AVAILABLE_AFTER` DECIMAL(30,10) NOT NULL,
+    MODIFY COLUMN `RESERVED_BEFORE` DECIMAL(30,10) NOT NULL,
+    MODIFY COLUMN `RESERVED_AFTER` DECIMAL(30,10) NOT NULL;

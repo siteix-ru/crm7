@@ -10,7 +10,7 @@
 export const DEFAULT_QTY_STEP = 0.001;
 export const DEFAULT_QTY_MIN = 0.001;
 export const DEFAULT_FACTOR = 1;
-export const STORAGE_PRECISION = 5;
+export const STORAGE_PRECISION = 10;
 
 /** Per-item настройки количества. */
 export interface QtyMeta {

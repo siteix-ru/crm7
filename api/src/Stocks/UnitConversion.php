@@ -23,8 +23,8 @@ final class UnitConversion
 
     public const DEFAULT_FACTOR = 1.0;
 
-    /** Точность количества в БД (decimal(20,5)). */
-    public const STORAGE_PRECISION = 5;
+    /** Точность количества в БД (DECIMAL(30,10)); совпадает с Decimal::SCALE. */
+    public const STORAGE_PRECISION = 10;
 
     public const STORAGE_EPSILON = 0.00001;
 
@@ -107,11 +107,11 @@ final class UnitConversion
         return abs($scaled - round($scaled)) < 1e-6;
     }
 
-    /** Каноничная строка с 5 знаками. */
+    /** Каноничная строка с STORAGE_PRECISION знаками. */
     public static function format(float $value): string
     {
         if (!is_finite($value)) {
-            return '0.00000';
+            $value = 0.0;
         }
 
         return number_format($value, self::STORAGE_PRECISION, '.', '');

@@ -182,11 +182,11 @@ final class StockReservationRepository
         return (int) Database::pdo()->query('SELECT COUNT(*) FROM stock_reservations')->fetchColumn();
     }
 
-    /** Reserved quantity for one level, as a canonical DECIMAL(20,5) string. */
+    /** Reserved quantity for one level, as a canonical DECIMAL(30,10) string. */
     public function reservedForLevel(int $levelId): string
     {
         $stmt = Database::pdo()->prepare(
-            'SELECT CAST(COALESCE(SUM(quantity), 0) AS DECIMAL(20,5)) FROM stock_reservations WHERE stock_level_id = ?'
+            'SELECT CAST(COALESCE(SUM(quantity), 0) AS DECIMAL(30,10)) FROM stock_reservations WHERE stock_level_id = ?'
         );
         $stmt->execute([$levelId]);
         $value = $stmt->fetchColumn();
@@ -194,10 +194,10 @@ final class StockReservationRepository
         return \App\Support\Decimal::parse($value === false ? '0' : (string) $value);
     }
 
-    /** Available quantity for one level, as a canonical DECIMAL(20,5) string. */
+    /** Available quantity for one level, as a canonical DECIMAL(30,10) string. */
     public function availableForLevel(int $levelId): string
     {
-        $stmt = Database::pdo()->prepare('SELECT CAST(QUANTITY AS DECIMAL(20,5)) FROM stock_levels WHERE ID = ? LIMIT 1');
+        $stmt = Database::pdo()->prepare('SELECT CAST(QUANTITY AS DECIMAL(30,10)) FROM stock_levels WHERE ID = ? LIMIT 1');
         $stmt->execute([$levelId]);
         $value = $stmt->fetchColumn();
 
@@ -230,12 +230,12 @@ final class StockReservationRepository
      */
     public function adjustLevelAtomic(int $levelId, float $delta): bool
     {
-        if (abs($delta) < 0.00001) {
+        if (abs($delta) < 1e-9) {
             return true;
         }
 
-        // QUANTITY is DECIMAL(20,5): bind a canonical decimal string, never a float.
-        $change = number_format($delta, 5, '.', '');
+        // QUANTITY is DECIMAL(30,10): bind a canonical decimal string, never a float.
+        $change = number_format($delta, \App\Support\Decimal::SCALE, '.', '');
         $stmt = Database::pdo()->prepare(
             'UPDATE stock_levels
                 SET QUANTITY = QUANTITY + ?
@@ -258,11 +258,11 @@ final class StockReservationRepository
 
     public function adjustLevel(int $levelId, float $delta): void
     {
-        if (abs($delta) < 0.00001) {
+        if (abs($delta) < 1e-9) {
             return;
         }
 
         $stmt = Database::pdo()->prepare('UPDATE stock_levels SET QUANTITY = QUANTITY + ? WHERE ID = ?');
-        $stmt->execute([$delta, $levelId]);
+        $stmt->execute([number_format($delta, \App\Support\Decimal::SCALE, '.', ''), $levelId]);
     }
 }

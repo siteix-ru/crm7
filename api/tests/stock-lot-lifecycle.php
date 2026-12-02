@@ -239,7 +239,7 @@ expectHttp(static fn() => $lots->convert($lev1, [['lot_code' => 'X', 'quantity' 
 $r1 = $newRequest('LOT-TEST-1');
 $apply($r1, [['stock_level_id' => $lev1, 'quantity' => 70.0]]);
 check(Decimal::compare($sumReserved($lev1), '70.00000') === 0, 'F01 initial reservation', $failures);
-check((string) $pdo->query("SELECT QUANTITY_AVAILABLE FROM stock_lots WHERE LOT_CODE='LOT-A'")->fetchColumn() === '0.00000', 'F01 FIFO first lot consumed', $failures);
+check(Decimal::compare(Decimal::parse((string) $pdo->query("SELECT QUANTITY_AVAILABLE FROM stock_lots WHERE LOT_CODE='LOT-A'")->fetchColumn()), '0.00000') === 0, 'F01 FIFO first lot consumed', $failures);
 $apply($r1, []);
 check($orphans() === 0, 'F01 no orphan lot reservations after full removal', $failures);
 check(Decimal::compare($sumReserved($lev1), '0.00000') === 0, 'F01 lot reserved cleared', $failures);

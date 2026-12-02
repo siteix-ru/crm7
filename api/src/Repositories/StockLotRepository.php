@@ -10,7 +10,7 @@ use App\Support\Decimal;
 /**
  * Read side of the stock lot lifecycle.
  *
- * Quantities are cast to DECIMAL(20,5) by the database and then normalized
+ * Quantities are cast to DECIMAL(30,10) by the database and then normalized
  * with Decimal::parse so the API always returns canonical strings, never
  * PHP floats. Every query is a prepared statement on Database::pdo().
  */
@@ -47,8 +47,8 @@ final class StockLotRepository
                     COALESCE(n.NAME, sl.NAME) AS item_name,
                     s.ID AS warehouse_id, s.NAME AS warehouse_name,
                     l.LOT_CODE AS lot_code, l.RECEIVED_AT AS received_at, l.EXPIRES_AT AS expires_at,
-                    CAST(l.QUANTITY_AVAILABLE AS DECIMAL(20,5)) AS quantity_available,
-                    CAST(l.QUANTITY_RESERVED AS DECIMAL(20,5)) AS quantity_reserved
+                    CAST(l.QUANTITY_AVAILABLE AS DECIMAL(30,10)) AS quantity_available,
+                    CAST(l.QUANTITY_RESERVED AS DECIMAL(30,10)) AS quantity_reserved
                FROM stock_lots l
                JOIN stock_levels sl ON sl.ID = l.STOCK_LEVEL_ID
                LEFT JOIN nomenclature n ON n.SID = sl.NAME_SID
@@ -106,11 +106,11 @@ final class StockLotRepository
             'SELECT l.STOCK_LEVEL_ID AS stock_level_id,
                     COALESCE(MAX(n.NAME), MAX(sl.NAME)) AS item_name,
                     MAX(s.NAME) AS warehouse_name,
-                    CAST(COALESCE(SUM(r.QUANTITY), 0) AS DECIMAL(20,5)) AS reserved,
+                    CAST(COALESCE(SUM(r.QUANTITY), 0) AS DECIMAL(30,10)) AS reserved,
                     CAST(COALESCE((
                         SELECT SUM(x.QUANTITY_AVAILABLE) FROM stock_lots x
                          WHERE x.STOCK_LEVEL_ID = l.STOCK_LEVEL_ID
-                    ), 0) AS DECIMAL(20,5)) AS available
+                    ), 0) AS DECIMAL(30,10)) AS available
                FROM stock_lot_reservations r
                JOIN stock_lots l ON l.ID = r.LOT_ID
                JOIN stock_reservations p ON p.ID = r.RESERVATION_ID
@@ -146,7 +146,7 @@ final class StockLotRepository
     {
         $stmt = Database::pdo()->prepare(
             'SELECT l.ID AS lot_id, l.LOT_CODE AS lot_code, l.STOCK_LEVEL_ID AS stock_level_id,
-                    CAST(r.QUANTITY AS DECIMAL(20,5)) AS quantity,
+                    CAST(r.QUANTITY AS DECIMAL(30,10)) AS quantity,
                     l.EXPIRES_AT AS expires_at, l.RECEIVED_AT AS received_at
                FROM stock_lot_reservations r
                JOIN stock_lots l ON l.ID = r.LOT_ID
@@ -180,8 +180,8 @@ final class StockLotRepository
     {
         $stmt = Database::pdo()->prepare(
             'SELECT ID AS id, STOCK_LEVEL_ID AS stock_level_id, LOT_ID AS lot_id,
-                    CAST(QUANTITY AS DECIMAL(20,5)) AS quantity,
-                    CAST(REVERSED_QUANTITY AS DECIMAL(20,5)) AS reversed_quantity,
+                    CAST(QUANTITY AS DECIMAL(30,10)) AS quantity,
+                    CAST(REVERSED_QUANTITY AS DECIMAL(30,10)) AS reversed_quantity,
                     CREATED_AT AS created_at, IDEMPOTENCY_KEY AS idempotency_key
                FROM stock_issue_operations
               WHERE REQUEST_ID = ?

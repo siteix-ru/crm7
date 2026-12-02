@@ -1,6 +1,6 @@
 # Спека: единицы хранения/продажи и контрол количества номенклатуры
 
-Статус: **ФАЗА 2 РЕАЛИЗОВАНА** (Фаза 1 — см. §Реализовано, Фаза 2 — §Реализовано: Фаза 2). Дата: 2026-12-02.
+Статус: **ФАЗЫ 1–2 РЕАЛИЗОВАНЫ; ФАЗА 3 — ТОЧНОСТЬ 10 ЗНАКОВ** (см. §Реализовано). Дата: 2026-12-02.
 
 Источник: запрос пользователя. Контекст: на `/cart` ввод `0` сейчас поднимается до `0.001`
 (`cart.svelte.ts` `Math.max(0.001, ...)`), минимальный шаг/единица **захардкожены**
@@ -23,7 +23,7 @@
 
 - **`094_nomenclature_units_qty.sql`** аддитивно: `UNIT_STORAGE`,`UNIT_SALE`,`QTY_STEP`(0.001),
   `QTY_MIN`(0.001),`SALE_TO_STORAGE_FACTOR`(1, decimal(20,9)),`PRICE_UNIT` + backfill `UNIT`.
-- **`App\Stocks\UnitConversion`** (`factor`,`toStorage`,`fromStorage`,`roundToStep`,`STORAGE_PRECISION=5`,`DEFAULT_*`,`format`,...).
+- **`App\Stocks\UnitConversion`** (`factor`,`toStorage`,`fromStorage`,`roundToStep`,`STORAGE_PRECISION=10` (было 5),`DEFAULT_*`,`format`,...).
   **Важно:** `App\Support\Decimal` — целочисленный 5-знаковый, **без** `multiply/divide/round`, не принимает >5 знаков/`1e-6`;
   `UnitConversion` намеренно **не** опирается на `Decimal`, использует `float`+`PHP_ROUND_HALF_UP`+5 знаков; сток-остаток
   остаётся на `Decimal`. 
@@ -61,7 +61,11 @@
 - **`request_items`-снимки** `QUANTITY_SALE`... сейчас in-memory; **БД-колонки `request_items` = Фаза 2**.
 - **`nomenclature_composition`, `set`, лоты `track_lots`, per-warehouse `stock_levels`, `units`-каталог** = Фазы 2–3 (§5/§8/§11).
 - **`0→удалить` в `RequestCard`/`RequestNew`** не добавлено (в `RequestCard` `quantity<=0` отклоняется); в корзине работает.
-- `stock.allow_zero`, `stock_reserve_enabled`, `sales_enabled`, `Decimal`, `EPSILON`, `QUANTITY_AVAILABLE>=0`, `QUANTITY>0` не трогались.
+### Backend (факт после Фаз 1–3)
+
+- `stock.allow_zero`, `stock_reserve_enabled`, `sales_enabled`, `QUANTITY_AVAILABLE>=0`, `QUANTITY>0` не трогались.
+- `Decimal` и `EPSILON` **изменены в Фазе 3**: `Decimal::SCALE=10` (строковая арифметика), `EPSILON=1e-9`;
+  подробности — §«Реализовано: точность 10 знаков».
 
 ### Реализовано: Фаза 2 (снимки в БД + цена по `PRICE_UNIT`)
 
@@ -103,18 +107,39 @@
   `createItems`/`itemsForRequests` — снимки читаются обратно без потерь.
 - `npm run check` 0/0, `npm test` 303, `npm run build` OK, `php -l` чисто.
 
-### **Честная находка: точность хранения `decimal(20,5)`**
+### Реализовано: точность 10 знаков (Фаза 3, часть 1)
 
-Текущая БД `stock_levels.QUANTITY*`, `request_items.quantity`, `nomenclature_composition.QUANTITY`, лоты — **5 знаков**.
-`UnitConversion::STORAGE_PRECISION=5` / `qty.ts STORAGE_PRECISION=5`. 
+Было: `stock_levels.QUANTITY*`, `request_items.quantity`, `nomenclature_composition.QUANTITY`, лоты — **`decimal(20,5)`**,
+`UnitConversion::STORAGE_PRECISION=5`, `Decimal::SCALE=5`. Кейс «тонны → граммы по 1 г» (`factor=1e-6`) обнулялся:
+`round(1e-6, 5) → 0`.
 
-- **`unit_storage=l` + `unit_sale=ml` по 1 ml** (`factor=1e-3`, `1 ml=1e-3 l`) — **помещается**; кейс «литры → части по 1 мл» работает.
-- **`unit_storage=t` + `unit_sale=g` по 1 g** (`factor=1e-6`, `1 g=1e-6 t`) — **не помещается**: `round(1e-6,5)→0`,
-  `Decimal::parse('1e-6')` бросает. Резерв `EPSILON=0.00001`. **Тонны→граммы точно по 1 g требует:**
-  (а) `unit_storage=g` (хранить в граммах, `unit_sale=g`/`t`, `factor`), или (б) **отдельной миграции bump precision**
-  `decimal(20,5→9/10)` + `STORAGE_PRECISION`, `EPSILON`, `number_format(...,5→...)`, `Decimal::SCALE`, `request_items`, лоты, `nomenclature_composition`.
-  В Фазе 1 **не сделано**; в тексте выше §5 «`decimal(20,5)`» — фактическое текущее.
-- См. тесты `qty.test.ts` (`toStorage(1,1e-6)→0`, `toStorage(1,1e-3)→0.001`, `fromStorage(1,1e-3)→1000`).
+Сделано:
+
+- **`096_quantity_precision_10.sql`**: все количественные колонки → **`DECIMAL(30,10)`** — `stock_levels`(+backup),
+  `stock_reservations`, `request_items` (`quantity`,`QUANTITY_STORAGE`,`QUANTITY_SALE`,`QTY_STEP`,`QTY_MIN`),
+  `nomenclature.QTY_STEP/QTY_MIN`, `nomenclature_composition.QUANTITY`, `stock_lots`, `stock_lot_reservations`,
+  `stock_issue_operations`, `stock_issue_lines`, `stock_lot_movements`. Расширение scale существующие значения не меняет.
+- **`App\Support\Decimal`** переписан на строковую арифметику (`SCALE=10`): больше нет integer-scaled лимита int64
+  (13 целых цифр). `parse/add/sub/compare` сохранили контракт; `units()`/`fromUnits()` удалены (внешних вызовов не было).
+- **`UnitConversion::STORAGE_PRECISION = 10`**; `format()` для non-finite отдаёт `0.0000000000`.
+- Все `CAST(... AS DECIMAL(20,5))` в коде → `DECIMAL(30,10)` (иначе чтение снова обрезало бы микроколичества);
+  `number_format(..., 5)` → `Decimal::SCALE`/`STORAGE_PRECISION`; `round(..., 5)` → `STORAGE_PRECISION`.
+- **Эпсилоны**: `StockReservationService::EPSILON` и проверки `abs(delta) < 1e-5` → `1e-9`, иначе изменение на 1 г
+  считалось бы «нет изменений»; `adjustLevel()` биндит каноническую строку, а не float.
+- **Фронтенд**: `qty.ts STORAGE_PRECISION = 10`; `stockQuantityText` показывает до 10 знаков (1 г в тоннах = `0.000001`).
+
+**Проверки**
+
+- `api/tests/quantity-precision.php` — 36 проверок (parse/add/sub/compare, отказ >10 знаков и экспоненты, `1 g → 1e-6 t`,
+  `1 ml → 1e-3 l`, перенос/заём разрядов).
+- Локальный стенд (`crm_local`, временные данные, затем откат): `unit_storage=т`, `unit_sale=г`, `factor=1e-6`,
+  `quantity_sale=1` → `quantity_storage=0.000001`; `createItems`/`itemsForRequests` читают `0.000001` без потерь.
+- `qty.test.ts`: `toStorage(1, 1e-6) === 0.000001` (раньше ожидался `0`).
+- Интеграционные тесты, сравнивавшие сырые строки БД, переведены на `Decimal::compare` (2 места).
+- `npm run check` 0/0, `npm test` 303, `npm run build` OK, `php -l` чисто.
+
+Осталось из «точности»: `nomenclature.SALE_TO_STORAGE_FACTOR` остаётся `DECIMAL(20,9)` (1e-6 помещается);
+цены — `DECIMAL(20,2)`, их точность не менялась.
 
 ---
 
@@ -168,14 +193,16 @@
 
 - `nomenclature` (`014`,`024`,`030`,`035`,`046`,`047`,`048`,`082`): `SID`,`NAME`,`NAME_1C`,
   `ARTICLE`,`TYPE`,`ACTIVE`,`UNIT char(255)`,`DESCRIPTION`,`group_id`,`TRACK_LOTS`. **Больше ничего.**
-- `nomenclature_composition` (`047`): `SET_SID`,`ITEM_SID`,`QUANTITY decimal(12,3) default 1`.
+### Состояние БД/кода до фаз (для исторического контекста)
+
+- `nomenclature_composition` (`047`): `SET_SID`,`ITEM_SID`,`QUANTITY decimal(12,3) default 1` → сейчас `(30,10)`.
 - `nomenclature_prices` (`033`,`034`): `name_sid`,`stock_sid`,`price_type_id`,`price decimal(20,2)`.
-- `request_items` (`021`,`032`,`033`): `quantity decimal(20,5)`, `price`, `warehouse_*`,`stock_level_id`,...
-- `stock_levels` (`014`,`024`,`083`): `QUANTITY`,`QUANTITY_AVAILABLE`,`QUANTITY_RESERVED decimal(20,5)`;
+- `request_items` (`021`,`032`,`033`): `quantity decimal(20,5)` → сейчас `(30,10)` + снимки Фазы 2.
+- `stock_levels` (`014`,`024`,`083`): `QUANTITY`,`QUANTITY_AVAILABLE`,`QUANTITY_RESERVED decimal(20,5)` → сейчас `(30,10)`;
   `CHECK QUANTITY_AVAILABLE >= 0`, `QUANTITY_RESERVED >= 0`.
 - Лоты/резервы (`083`,`084`): `QUANTITY_AVAILABLE/RESERVED`, `CHECK (QUANTITY_AVAILABLE >= 0 ...)`,
   `ck_lot_reservation_positive QUANTITY > 0`, `ck_issue_positive`, `ck_issue_line_positive`,
-  `stock_reservations.QUANTITY`, `stock_issues...`; `StockReservationService::EPSILON = 0.00001`.
+  `stock_reservations.QUANTITY`, `stock_issues...`; `StockReservationService::EPSILON = 1e-9` (было `0.00001`).
 - `request_items.quantity <= 0`: `api/src/Requests/RequestItems.php` — `if ($quantity <= 0) continue;`.
 - `App\Support\Decimal` доступен.
 
@@ -222,8 +249,8 @@
 ALTER TABLE nomenclature
   ADD COLUMN UNIT_STORAGE VARCHAR(50) NULL AFTER UNIT,
   ADD COLUMN UNIT_SALE    VARCHAR(50) NULL AFTER UNIT_STORAGE,
-  ADD COLUMN QTY_STEP DECIMAL(20,5) NOT NULL DEFAULT 0.001 AFTER UNIT_SALE,
-  ADD COLUMN QTY_MIN  DECIMAL(20,5) NOT NULL DEFAULT 0.001 AFTER QTY_STEP,
+  ADD COLUMN QTY_STEP DECIMAL(30,10) NOT NULL DEFAULT 0.0010000000 AFTER UNIT_SALE,
+  ADD COLUMN QTY_MIN  DECIMAL(30,10) NOT NULL DEFAULT 0.0010000000 AFTER QTY_STEP,
   ADD COLUMN SALE_TO_STORAGE_FACTOR DECIMAL(20,9) NOT NULL DEFAULT 1 AFTER QTY_MIN,
   ADD COLUMN PRICE_UNIT VARCHAR(50) NULL AFTER SALE_TO_STORAGE_FACTOR;
 -- backfill
@@ -243,13 +270,13 @@ UPDATE nomenclature
 ### `request_items` — аддитивно, **фаза 2** (не блокирует фазу 1)
 
 ```sql
-ADD COLUMN QUANTITY_SALE DECIMAL(20,5) NULL,
+ADD COLUMN QUANTITY_SALE DECIMAL(30,10) NULL,
 ADD COLUMN UNIT_SALE VARCHAR(50) NULL,
 ADD COLUMN UNIT_STORAGE VARCHAR(50) NULL,
-ADD COLUMN QUANTITY_STORAGE DECIMAL(20,5) NULL,  -- == quantity
+ADD COLUMN QUANTITY_STORAGE DECIMAL(30,10) NULL,  -- == quantity
 ADD COLUMN CONVERSION_FACTOR DECIMAL(20,9) NULL,
-ADD COLUMN QTY_STEP DECIMAL(20,5) NULL,
-ADD COLUMN QTY_MIN DECIMAL(20,5) NULL,
+ADD COLUMN QTY_STEP DECIMAL(30,10) NULL,
+ADD COLUMN QTY_MIN DECIMAL(30,10) NULL,
 ADD COLUMN PRICE_UNIT VARCHAR(50) NULL;
 ```
 
@@ -288,13 +315,13 @@ quantity_storage = round_storage( quantity_sale * sale_to_storage_factor )
 - Сервер **не доверяет** клиенту: сам пересчитывает, применяет `qty_min/step`, пересчитывает цену;
   `StockReservationService` получает `quantity_storage` + `stock_level_id`; `aggregate()` без изменений.
 
-**Округление/точность.** БД `decimal(20,5)`. Текущее: фронт `toFixed(3)`, `number_format(...,3)`,
-`number_format(...,5)`, `EPSILON=0.00001`, store `toFixed(3)`. Зафиксировать:
+**Округление/точность.** БД `DECIMAL(30,10)` (было `decimal(20,5)`). Текущее: фронт `toFixed(3)` для ввода,
+`number_format(..., 10)` в `UnitConversion`, `EPSILON = 1e-9`, `Decimal::SCALE = 10`. Зафиксировать:
 
 - `qty_step`,`qty_min`,`quantity_sale` — `unit_sale`, точность шага; `HALF_UP`.
 - `quantity_sale` округляется до кратного `qty_step`, не ниже `qty_min`;
   **не кратно шагу → округлить до ближайшего кратного** (рекомендация) **или `422 qty_step`** (§10).
-- `quantity_storage` округляется до точности `unit_storage` (5 знаков БД), `HALF_UP`.
+- `quantity_storage` округляется до точности `unit_storage` (10 знаков БД), `HALF_UP`.
 - `PHP`: `App\Support\Decimal`, не `float`. `JS`: `Number` + per-item округление; финальное слово — сервер.
 - Сток-проверка **всегда** `unit_storage`, с `EPSILON`, `stock.allow_zero`; `QUANTITY_AVAILABLE >= 0` остаётся.
 - `min="0.001"`,`step="0.001"`,`Math.max(0.001,...)`,`toFixed(3)`,`±1` **заменяются per-item**.
@@ -421,7 +448,9 @@ quantity_storage = round_storage( quantity_sale * sale_to_storage_factor )
 - **Фаза 2 — реализована (2026-12-02).** `request_items`-снимки (`095`), `quantity_sale`-input, `PriceQuantity`/`PriceService`,
   `RequestCard`, `Cart`/`RequestNew`/`ItemsPicker`, `price-unit-quantity.php`, `cart-request.test.ts`. Не входит: `422`-коды
   сверх существующих, e2e-сценарий.
-- **Фаза 3.** `units`-каталог + `dimension`; `default.*`; per-warehouse `stock_levels`; конвертация комплектов; лоты; ре-миграция.
+- **Фаза 3 — начата (2026-12-02): точность.** `DECIMAL(30,10)`, `Decimal` на строковой арифметике, `STORAGE_PRECISION=10`,
+  эпсилоны `1e-9`, `quantity-precision.php`. Остальное (каталог `units`, `default.*`, per-warehouse `stock_levels`,
+  конвертация комплектов, лоты, ре-миграция) — не начато.
 - **Фаза 4.** `QuantityInput`-доки, `docs/reference-requests.md`, `docs/ui.md`, `docs/architecture.md`, `docs/list-rollout.md`,
   `AGENTS.md`, a11y/e2e, feature-flag, rollback, `design-review`.
 

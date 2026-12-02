@@ -7,11 +7,13 @@ namespace App\Stocks;
 use App\Http\HttpException;
 use App\Repositories\SettingsRepository;
 use App\Repositories\StockReservationRepository;
+use App\Support\Decimal;
 use PDOException;
 
 final class StockReservationService
 {
-    private const EPSILON = 0.00001;
+    /** Допуск сравнения: количества хранятся с 10 знаками, 1e-9 ниже любого шага. */
+    private const EPSILON = 1e-9;
 
     public function __construct(
         private readonly StockReservationRepository $reservations = new StockReservationRepository(),
@@ -53,7 +55,7 @@ final class StockReservationService
                 $this->assertAvailable($desired, $this->reservations->forRequestFresh($requestId));
                 foreach ($desired as $levelId => $quantity) {
                     if ($this->lots->isLotLevel((int) $levelId)) {
-                        $this->lots->assertAvailable((int) $levelId, number_format((float) $quantity, 5, '.', ''));
+                        $this->lots->assertAvailable((int) $levelId, number_format((float) $quantity, Decimal::SCALE, '.', ''));
                     }
                 }
             }
@@ -76,7 +78,7 @@ final class StockReservationService
             if ($this->lots->isLotLevel($levelId)) {
                 // Lot levels keep A/R/P in sync inside StockLotService.
                 if (isset($desired[$levelId])) {
-                    $lotDesired[$levelId] = number_format((float) $desired[$levelId], 5, '.', '');
+                    $lotDesired[$levelId] = number_format((float) $desired[$levelId], Decimal::SCALE, '.', '');
                 }
                 continue;
             }
