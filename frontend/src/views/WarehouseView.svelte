@@ -13,7 +13,22 @@
   import { appSettings } from '../lib/stores/app-settings.svelte';
   import { router } from '../lib/router.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
+
+  interface WarehouseViewMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    radio?: boolean;
+    checked?: boolean;
+    separator?: boolean;
+    count?: number;
+    onclick: () => void;
+  }
+
+  type WarehouseViewTabId = 'main' | 'contacts' | 'prices' | 'access';
 
   let { id }: { id: number } = $props();
 
@@ -38,11 +53,75 @@
   let loading = $state(true);
   let error = $state('');
 
-  let tab = $state<'main' | 'contacts' | 'prices' | 'access'>('main');
+  let tab = $state<WarehouseViewTabId>('main');
 
   const selectedPriceTypes = $derived(
     priceTypes.filter((type) => (warehouse?.price_type_ids ?? []).includes(type.id))
   );
+
+  // Разделы просмотра склада живут в меню шапки radio-пунктами.
+  const viewTabs = $derived([
+    { id: 'main' as const, label: 'Основное', icon: 'overview', count: undefined },
+    { id: 'contacts' as const, label: 'Контакты', icon: 'user', count: undefined },
+    ...(appSettings.pricesEnabled
+      ? ([{ id: 'prices' as const, label: 'Цены', icon: 'price', count: undefined }] as const)
+      : []),
+    {
+      id: 'access' as const,
+      label: 'Доступ',
+      icon: 'key',
+      count: users.length > 0 ? users.length : undefined
+    }
+  ]);
+
+  const menuItems = $derived.by((): WarehouseViewMenuItem[] => {
+    const noop = (): void => {};
+    const menu: WarehouseViewMenuItem[] = [
+      {
+        id: 'back',
+        label: 'Назад к управлению складами',
+        icon: 'arrow-left',
+        onclick: () => router.navigate('/stocks/warehouses')
+      },
+      { id: 'sep-nav', label: '', separator: true, onclick: noop }
+    ];
+
+    for (const entry of viewTabs) {
+      menu.push({
+        id: `tab-${entry.id}`,
+        label: entry.label,
+        icon: entry.icon,
+        radio: true,
+        checked: tab === entry.id,
+        count: entry.count,
+        onclick: () => (tab = entry.id)
+      });
+    }
+
+    if (warehouse) {
+      menu.push({ id: 'sep-actions', label: '', separator: true, onclick: noop });
+      menu.push({
+        id: 'edit',
+        label: 'Редактировать склад',
+        icon: 'edit',
+        onclick: () => router.navigate(`/stocks/warehouses/${id}/edit`)
+      });
+    }
+
+    return menu;
+  });
+
+  const currentTabItem = $derived(
+    menuItems.find((item) => item.radio === true && item.checked === true)
+  );
+  const currentTabLabel = $derived(currentTabItem?.label ?? 'Основное');
+  const currentTabIcon = $derived(currentTabItem?.icon ?? 'overview');
+
+  $effect(() => {
+    if (!viewTabs.some((entry) => entry.id === tab)) {
+      tab = 'main';
+    }
+  });
 
   onMount(() => {
     void load();
@@ -77,40 +156,25 @@
 </script>
 
 <section class="page">
-  <div class="page-hero">
-    <div class="head">
-      <button
-        type="button"
-        class="back"
-        title="Назад к управлению складами"
-        aria-label="Назад к управлению складами"
-        onclick={() => router.navigate('/stocks/warehouses')}
-      >
-        <Icon name="arrow-left" size={16} />
-      </button>
-      <div class="head-text">
-        <h1>{warehouse?.name ?? 'Склад'}</h1>
-        {#if warehouse}
-          <p class="sub">
-            {typeTitle(warehouse.type)} · {warehouse.active ? 'Активен' : 'Скрыт от пользователей'}
-          </p>
-        {/if}
+  <PageToolbar
+    title={warehouse?.name ?? 'Склад'}
+    description={warehouse
+      ? `${typeTitle(warehouse.type)} · ${warehouse.active ? 'Активен' : 'Скрыт от пользователей'}`
+      : ''}
+    actionsLabel="Разделы и действия склада"
+  >
+    {#snippet actions()}
+      <div class="page-menu">
+        <ToolbarMenu
+          label="Разделы и действия склада"
+          items={menuItems}
+          triggerLabel={currentTabLabel}
+          triggerIcon={currentTabIcon}
+          menuAlign="end"
+        />
       </div>
-      {#if warehouse}
-        <div class="head-actions">
-          <button
-            type="button"
-            class="page-icon-btn"
-            title="Редактировать склад"
-            aria-label="Редактировать склад"
-            onclick={() => router.navigate(`/stocks/warehouses/${id}/edit`)}
-          >
-            <Icon name="edit" size={16} />
-          </button>
-        </div>
-      {/if}
-    </div>
-  </div>
+    {/snippet}
+  </PageToolbar>
 
   {#if error}
     <div class="alert" role="alert">
@@ -122,23 +186,6 @@
   {#if loading}
     <div class="center"><Spinner size={26} /></div>
   {:else if warehouse}
-    <div class="tabs">
-      <button type="button" class:active={tab === 'main'} onclick={() => (tab = 'main')}>
-        Основное
-      </button>
-      <button type="button" class:active={tab === 'contacts'} onclick={() => (tab = 'contacts')}>
-        Контакты
-      </button>
-      {#if appSettings.pricesEnabled}
-        <button type="button" class:active={tab === 'prices'} onclick={() => (tab = 'prices')}>
-          Цены
-        </button>
-      {/if}
-      <button type="button" class:active={tab === 'access'} onclick={() => (tab = 'access')}>
-        Доступ{users.length > 0 ? ` (${users.length})` : ''}
-      </button>
-    </div>
-
     <div class="card">
       {#if tab === 'main'}
         <h2>Реквизиты</h2>
@@ -294,86 +341,15 @@
     margin-inline: auto;
   }
 
-  .head {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-3);
-  }
-
-  .back {
+  .page-menu {
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--control-height);
-    height: var(--control-height);
-    flex: 0 0 auto;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    cursor: pointer;
-  }
-
-  .back:hover {
-    border-color: var(--primary);
-    color: var(--primary);
-  }
-
-  .head-text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
     min-width: 0;
   }
 
-  h1 {
-    margin: 0;
-    font-size: var(--font-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--text);
-    overflow-wrap: anywhere;
-  }
-
-  .sub {
-    margin: 0;
-    font-size: 14px;
-    color: var(--text-description);
-  }
-
-  .head-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex: 0 0 auto;
-    margin-left: auto;
-  }
-
-  .tabs {
-    display: flex;
-    gap: var(--space-6);
-    border-bottom: 1px solid var(--border-secondary);
-  }
-
-  .tabs button {
-    padding: 12px 0;
-    border: none;
-    border-bottom: 2px solid transparent;
-    background: none;
-    color: var(--text);
-    font-size: 14px;
-    cursor: pointer;
-    transition: color 0.2s ease;
-  }
-
-  .tabs button:hover {
-    color: var(--primary);
-  }
-
-  .tabs button.active {
-    color: var(--primary);
-    border-bottom-color: var(--primary);
+  @media (max-width: 480px) {
+    .page-menu :global(.trigger-label) {
+      display: none;
+    }
   }
 
   .card {

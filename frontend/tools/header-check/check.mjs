@@ -34,7 +34,9 @@ const ROUTES = [
   { name: 'price-type-edit', path: '/stocks/price-types/1' },
   { name: 'stock-group-new', path: '/stocks/groups/new' },
   { name: 'stock-group-edit', path: '/stocks/groups/1' },
-  { name: 'subst-edit', path: '/staff/substitutions/25' }
+  { name: 'subst-edit', path: '/staff/substitutions/25' },
+  { name: 'wh-view', path: '/stocks/warehouses/1' },
+  { name: 'profile', path: '/profile' }
 ];
 
 const routes = (process.env.CRM_ROUTES

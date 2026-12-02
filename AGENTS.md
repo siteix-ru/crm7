@@ -132,6 +132,7 @@ CI (GitHub Actions) гоняет `php -l`, `svelte-check`, `vitest`, `vite build
 - [`docs/staff-card-header-plan.md`](docs/staff-card-header-plan.md) — план переделки шапки STAFF-CARD на `PageToolbar` + одно `ToolbarMenu`.
 - [`docs/wave1-new-pages-header-plan.md`](docs/wave1-new-pages-header-plan.md) — волна 1 плана legacy-шапок: CLI-NEW, STAFF-NEW, STAFF-SUBST-NEW, REQ-NEW на `PageToolbar` + одно `ToolbarMenu`.
 - [`docs/wave2-edit-pages-header-plan.md`](docs/wave2-edit-pages-header-plan.md) — волна 2 плана legacy-шапок: STK-PRICE-TYPE-NEW/EDIT, STK-GROUP-NEW/EDIT, STAFF-SUBST-EDIT на `PageToolbar` + одно `ToolbarMenu`.
+- [`docs/wave3-cards-header-plan.md`](docs/wave3-cards-header-plan.md) — волна 3 плана legacy-шапок: WH-VIEW и PROFILE на `PageToolbar` + одно `ToolbarMenu`.
 - [`docs/legacy-headers-migration-plan.md`](docs/legacy-headers-migration-plan.md) — реестр оставшихся legacy-шапок (9 страниц) и волны их переделки на эталонный каркас.
 - [`docs/reference-requests.md`](docs/reference-requests.md) — эталон раздела «Заявки» (REQ-LIST + REQ-CARD + модалки): контракты, антипаттерны и чек-лист приёмки для следующих разделов.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — процесс, ветки, PR, правила.

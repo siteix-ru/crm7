@@ -20,9 +20,19 @@
   import { appSettings } from '../lib/stores/app-settings.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
-  import { tablist } from '../lib/a11y/tablist';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import { swipeTabs } from '../lib/a11y/swipe';
   import Input from '../lib/components/ui/Input.svelte';
+
+  interface ProfileMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    radio?: boolean;
+    checked?: boolean;
+    onclick: () => void;
+  }
 
   const tabs = [
     { id: 'profile', icon: 'staff', label: 'Профиль' },
@@ -120,6 +130,24 @@
   const visibleTabs = $derived(
     tabs.filter((item) => item.id !== 'notifications' || showNotifications)
   );
+
+  // Разделы профиля переехали из иконок-вкладок в меню шапки radio-пунктами.
+  const menuItems = $derived.by((): ProfileMenuItem[] =>
+    visibleTabs.map((item) => ({
+      id: `tab-${item.id}`,
+      label: item.label,
+      icon: item.icon,
+      radio: true,
+      checked: tab === item.id,
+      onclick: () => (tab = item.id)
+    }))
+  );
+
+  const currentTabItem = $derived(
+    menuItems.find((item) => item.checked === true)
+  );
+  const currentTabLabel = $derived(currentTabItem?.label ?? 'Профиль');
+  const currentTabIcon = $derived(currentTabItem?.icon ?? 'staff');
 
   const profileSwipe = {
     prev: () => {
@@ -384,39 +412,33 @@
 </script>
 
 <section class="page" use:swipeTabs={profileSwipe}>
-  <div class="page-hero">
-    <div class="hero-row">
-      <div class="identity">
-          <div class="avatar-hero">
-            {#if avatarUrl && !avatarFailed}
-              <img src={avatarUrl} alt="" onerror={() => (avatarFailed = true)} />
-            {:else}
-              <span style:background={avatarBg}>{letter}</span>
-            {/if}
-        </div>
-        <div class="head-text">
-          <h1>{auth.name}</h1>
-          <p class="sub">{roleTitle}</p>
-        </div>
-      </div>
+  <PageToolbar
+    title={auth.name}
+    description={roleTitle}
+    actionsLabel="Разделы профиля"
+  >
+    {#snippet leading()}
+      <span class="avatar-hero">
+        {#if avatarUrl && !avatarFailed}
+          <img src={avatarUrl} alt="" onerror={() => (avatarFailed = true)} />
+        {:else}
+          <span style:background={avatarBg}>{letter}</span>
+        {/if}
+      </span>
+    {/snippet}
 
-      <div class="tabs tab-scroll" role="tablist" use:tablist aria-label="Разделы профиля">
-        {#each visibleTabs as item (item.id)}
-          <button
-            type="button"
-            role="tab"
-            class:active={tab === item.id}
-            aria-selected={tab === item.id}
-            aria-label={item.label}
-            title={item.label}
-            onclick={() => (tab = item.id)}
-          >
-            <Icon name={item.icon} size={16} />
-          </button>
-        {/each}
+    {#snippet actions()}
+      <div class="profile-menu">
+        <ToolbarMenu
+          label="Разделы профиля"
+          items={menuItems}
+          triggerLabel={currentTabLabel}
+          triggerIcon={currentTabIcon}
+          menuAlign="end"
+        />
       </div>
-    </div>
-  </div>
+    {/snippet}
+  </PageToolbar>
 
   {#if tab === 'profile'}
     {#if profileError}<div class="alert error">{profileError}</div>{/if}
@@ -731,22 +753,15 @@
     width: 100%;
   }
 
-  .hero-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-4);
-  }
-
-  .identity {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
+  .profile-menu {
+    display: inline-flex;
     min-width: 0;
   }
 
-  .head-text {
-    min-width: 0;
+  @media (max-width: 480px) {
+    .profile-menu :global(.trigger-label) {
+      display: none;
+    }
   }
 
   .avatar-hero {
@@ -777,37 +792,6 @@
     width: 100%;
     height: 100%;
     color: #fff;
-  }
-
-  .tabs {
-    display: flex;
-    gap: var(--space-2);
-    margin-left: auto;
-  }
-
-  .tabs button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    cursor: pointer;
-    transition: color 0.15s ease, border-color 0.15s ease;
-  }
-
-  .tabs button:hover {
-    border-color: var(--primary-hover);
-    color: var(--primary-hover);
-  }
-
-  .tabs button.active {
-    border-color: var(--primary);
-    color: var(--primary);
   }
 
   h2 {
@@ -1089,11 +1073,6 @@
   }
 
   @media (max-width: 720px) {
-    .tabs {
-      width: 100%;
-      margin-left: 0;
-    }
-
     .form-grid,
     .password-grid {
       grid-template-columns: 1fr;
