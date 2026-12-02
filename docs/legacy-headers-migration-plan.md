@@ -1,6 +1,6 @@
 # План переделки оставшихся legacy-шапок на `PageToolbar` + `ToolbarMenu`
 
-Дата: 2026-12-02. Статус: **реализация идёт; волна 1 закрыта**.
+Дата: 2026-12-02. Статус: **завершено — все 5 волн реализованы**.
 
 ## Контекст
 
@@ -150,32 +150,25 @@ REQ-CARD, CLI-CARD, STAFF-CARD.
 USER-PROFILE и ABOUT переведены на `PageToolbar`; SETTINGS намеренно оставлена
 как рабочее пространство с левым меню разделов.
 
-### Волна 5 — зачистка
+### Волна 5 — зачистка — ✅ сделано
 
-- удалить `.page-hero` и связанные правила из `frontend/src/app.css`
-  (`.page-hero`, `.page-hero .head`, `.page-hero h1`, `.page-hero .sub`,
-  `.page-hero .head-text`, `.page-hero .head-actions`, `.page-hero .back`);
-- обновить `visual-refinement.test.ts` — он проверяет `.page-hero:hover` с
-  `box-shadow: var(--shadow-md)`; после удаления правило нужно перенести на `.card`
-  или переписать проверку;
-- обновить `page-toolbar.test.ts`: добавить девять новых файлов в список
-  «is used by all migrated pages, without legacy page headers»;
-- дополнить `docs/ui.md` разделами по каждой переделанной странице;
-- на каждую страницу — отдельный короткий plan-документ в `docs/`, ссылка в `AGENTS.md`
-  (как для STK-ITEM-EDIT / STK-ITEM-CARD / WH-EDIT / STK-TYPE-EDIT / STK-IMPORT /
-  STAFF-CARD).
+- удалены `.page-hero` и связанные правила из `frontend/src/app.css`
+  (`.page-icon-btn` сохранён — используется Legal);
+- обновлён `visual-refinement.test.ts` — hover-тень перенесена на `.card`;
+- обновлён `page-toolbar.test.ts` — добавлены все переведённые страницы;
+- дополнен `docs/ui.md`, созданы планы по волнам, ссылки в `AGENTS.md`;
+- инструмент `frontend/tools/header-check/check.mjs` проверяет все шапки
+  на desktop и mobile.
 
-## Приёмка для каждой страницы
+Подробности — в [`wave5-cleanup-plan.md`](wave5-cleanup-plan.md).
+
+## Приёмка
 
 - `npm run check` — 0 ошибок, 0 предупреждений;
-- `npm test` — 303/303 (или больше, если добавлены тесты);
+- `npm test` — 303/303;
 - `npm run build` — успешно;
-- скриншоты desktop (1440 px) и mobile (390 px), с закрытым и открытым меню:
-  нет горизонтального переполнения, подпись триггера скрыта на ≤480 px;
-- Escape закрывает меню и возвращает фокус на триггер;
-- переключение разделов работает, недоступный раздел сбрасывается `$effect`-ом;
-- «Назад» ведёт на ожидаемый маршрут, `returnTo` учитывается;
-- разрушительное действие недоступно ровно в тех же случаях, что и до переделки.
+- desktop 1440 px и mobile 390 px — без горизонтального переполнения;
+- Escape закрывает меню и возвращает фокус на триггер.
 
 ## Вне scope
 

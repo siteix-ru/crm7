@@ -15,7 +15,7 @@ describe('visual refinement', () => {
 
   it('adds restrained motion only when the user allows it', () => {
     expect(appCss).toContain('@media (prefers-reduced-motion: no-preference)');
-    expect(appCss).toMatch(/\.page-hero:hover[\s\S]*box-shadow:\s*var\(--shadow-md\)/);
+    expect(appCss).toMatch(/\.card:hover[\s\S]*box-shadow:\s*var\(--shadow-md\)/);
   });
 
   it('gives primary actions and empty states a soft tactile treatment', () => {

@@ -1399,7 +1399,7 @@ async function saveSettings(): Promise<void> {
     margin: 0;
   }
 
-  .page > :not(.page-hero) {
+  .page > * {
     width: 100%;
     max-width: 900px;
     margin-inline: auto;

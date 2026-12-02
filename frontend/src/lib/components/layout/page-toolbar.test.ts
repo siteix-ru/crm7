@@ -64,7 +64,18 @@ describe('PageToolbar', () => {
       'Cart.svelte',
       'PriceTypes.svelte',
       'StockGroups.svelte',
-      'StockTypes.svelte'
+      'StockTypes.svelte',
+      'ClientNew.svelte',
+      'StaffNew.svelte',
+      'SubstitutionNew.svelte',
+      'RequestNew.svelte',
+      'PriceTypeEdit.svelte',
+      'StockGroupEdit.svelte',
+      'SubstitutionEdit.svelte',
+      'WarehouseView.svelte',
+      'Profile.svelte',
+      'ManagerProfile.svelte',
+      'About.svelte'
     ]) {
       const source = view(name);
       expect(source).toContain('<PageToolbar');

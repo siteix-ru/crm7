@@ -559,53 +559,10 @@ html.cookie-visible main {
   }
 }
 
-/* Единая шапка страницы — эталон STAFF-CARD. */
-.page-hero {
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-}
-
-.page-hero .head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.page-hero h1 {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--font-xl);
-  font-weight: 600;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.page-hero .sub {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.page-hero .head-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.page-hero .head-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: var(--space-2);
-  margin-left: auto;
-}
-
-.page-hero .back,
+/*
+ * Кнопка-иконка для страниц вне AppShell (LEGAL): шапки приложения уже
+ * используют PageToolbar + ToolbarMenu, поэтому отдельного .back здесь нет.
+ */
 .page-icon-btn {
   display: inline-flex;
   flex: 0 0 auto;
@@ -622,7 +579,6 @@ html.cookie-visible main {
   transition: color 0.12s ease, border-color 0.12s ease;
 }
 
-.page-hero .back:hover,
 .page-icon-btn:hover:not(:disabled) {
   border-color: var(--primary-hover);
   color: var(--primary);
@@ -795,31 +751,13 @@ html.cookie-visible main {
   }
 }
 
-/*
- * Очень узкие экраны (смартфоны в свёрнутом виде, сплит-скрин, 280–360 px):
- * шапка страницы переносит действия на отдельную строку, заголовок занимает
- * всю доступную ширину и не выдавливает кнопки за пределы карточки.
- */
-@media (max-width: 400px) {
-  .page-hero {
-    padding: var(--space-3);
-  }
-
-  .page-hero .head-text {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-}
-
 /* Осмысленное движение: мягкий отклик поверхностей без ускорения интерфейса. */
 @media (prefers-reduced-motion: no-preference) {
-  .page-hero,
   .card,
   .view-mode-card {
     transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
   }
 
-  .page-hero:hover,
   .card:hover {
     border-color: var(--primary-border);
     box-shadow: var(--shadow-md);
