@@ -579,6 +579,19 @@ STAFF-SUBST, STK-IMPORT, REP-LIST):
 - Заголовок переносит длинные слова без пробелов (`overflow-wrap: anywhere`) — ФИО, логины и
   названия без пробелов не выталкивают страницу по горизонтали.
 
+### Остаток: legacy-шапки
+
+Часть страниц ещё использует `.page-hero` (собственная «карточка» шапки с рамкой и тенью),
+отдельную стрелку «Назад» и `tablist` из иконок-вкладок. Полный реестр и порядок волн
+переделки — в [`legacy-headers-migration-plan.md`](legacy-headers-migration-plan.md).
+
+Короткий список: PROFILE, REQ-NEW, CLI-NEW, STAFF-NEW, STAFF-SUBST-NEW, STAFF-SUBST-EDIT,
+STK-GROUP-NEW/EDIT, STK-PRICE-TYPE-NEW/EDIT, WH-VIEW, ABOUT. Плюс USER-PROFILE
+(`/users/:id`) — у него нет шапки `PageToolbar` вовсе.
+
+Страницы вне `AppShell` (`AUTH-*`, `LEGAL`, `NOT-FOUND`) — центрированные формы и справка;
+собственная шапка им не нужна.
+
 ## Эталонная модалка фильтров
 
 `FiltersModal` + `Modal` — единый каркас для всех модалок фильтрации (эталон — CLI-LIST):
