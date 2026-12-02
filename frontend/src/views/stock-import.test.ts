@@ -25,17 +25,20 @@ describe('отдельная страница импорта остатков', 
     expect(stocks).not.toContain('Импорт из 1С');
   });
 
-  it('разделяет форму и историю закладками с URL-состоянием', () => {
+  it('разделяет форму и историю пунктами меню с URL-состоянием', () => {
     expect(page).toContain('<PageToolbar');
-    expect(page).toContain('role="tablist"');
-    expect(page).toContain('aria-selected={tab === \'history\'}');
+    expect(page).toContain('<ToolbarMenu');
+    expect(page).toContain('items={itemMenuItems}');
+    expect(page).toContain('triggerLabel={currentTabLabel}');
+    expect(page).toContain('radio: true');
     expect(page).toContain('router.navigate(`/stocks/import?tab=${next}`, true)');
     expect(page).toContain("tabFromUrl === 'history'");
-    expect(page).toContain('aria-controls="import-panel-upload"');
-    expect(page).toContain('role="tabpanel"');
-    expect(page).toContain('tabindex={tab === \'history\' ? 0 : -1}');
-    expect(page).toContain('{#snippet tabs()}');
-    expect(page).toContain('void focusTab(\'history\')');
+    expect(page).toContain('id="import-panel-upload"');
+    expect(page).toContain('id="import-panel-history"');
+    expect(page).toContain('{#snippet actions()}');
+    expect(page).toContain('void focusMenu()');
+    expect(page).not.toContain('role="tablist"');
+    expect(page).not.toContain('role="tabpanel"');
   });
 
   it('keeps the import result and confirmation consistent', () => {

@@ -10,10 +10,23 @@
   import type { StockImportJob, StockUpdate } from '../lib/api/types';
   import { formatDateTime } from '../lib/format';
   import { router } from '../lib/router.svelte';
-  import { tablist } from '../lib/a11y/tablist';
   import Button from '../lib/components/ui/Button.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
+
+  interface ImportMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    radio?: boolean;
+    checked?: boolean;
+    separator?: boolean;
+    disabled?: boolean;
+    onclick: () => void;
+  }
+
+  type ImportTabId = 'import' | 'history';
 
   function todayLocal(): string {
     const now = new Date();
@@ -22,9 +35,9 @@
   }
 
   const tabFromUrl = router.current.query.get('tab');
-  let tab = $state<'import' | 'history'>(tabFromUrl === 'history' ? 'history' : 'import');
+  let tab = $state<ImportTabId>(tabFromUrl === 'history' ? 'history' : 'import');
 
-  function selectTab(next: 'import' | 'history', keepResult = false): void {
+  function selectTab(next: ImportTabId, keepResult = false): void {
     tab = next;
     // Старый отчёт не должен «зависать» на форме после возврата к ней.
     if (!keepResult || next === 'import') {
@@ -37,11 +50,13 @@
     }
   }
 
-  // После импорта кнопка, находившаяся в фокусе, удаляется из DOM — переводим фокус на таб,
-  // иначе он падает в <body> и скринридер теряет контекст.
-  async function focusTab(next: 'import' | 'history'): Promise<void> {
+  // После импорта кнопка, находившаяся в фокусе, удаляется из DOM — переводим фокус на
+  // триггер меню, иначе он падает в <body> и скринридер теряет контекст.
+  async function focusMenu(): Promise<void> {
     await tick();
-    document.getElementById(next === 'history' ? 'import-tab-history' : 'import-tab-upload')?.focus();
+    document
+      .querySelector<HTMLElement>('#import-menu button[aria-haspopup="menu"]')
+      ?.focus();
   }
 
   let file = $state<File | null>(null);
@@ -57,6 +72,52 @@
   let jobs = $state<StockImportJob[]>([]);
   let updates = $state<StockUpdate[]>([]);
   let historyLoading = $state(true);
+
+  const importTabs: { id: ImportTabId; label: string; icon: string }[] = [
+    { id: 'import', label: 'Загрузка', icon: 'import' },
+    { id: 'history', label: 'История', icon: 'history' }
+  ];
+
+  const itemMenuItems = $derived.by((): ImportMenuItem[] => {
+    const noop = (): void => {};
+    const menu: ImportMenuItem[] = [
+      {
+        id: 'back',
+        label: 'Назад к номенклатуре',
+        icon: 'arrow-left',
+        onclick: () => router.navigate('/stocks')
+      },
+      { id: 'sep-nav', label: '', separator: true, onclick: noop }
+    ];
+
+    for (const entry of importTabs) {
+      menu.push({
+        id: `tab-${entry.id}`,
+        label: entry.label,
+        icon: entry.icon,
+        radio: true,
+        checked: tab === entry.id,
+        onclick: () => selectTab(entry.id)
+      });
+    }
+
+    if (tab === 'history') {
+      menu.push({ id: 'sep-actions', label: '', separator: true, onclick: noop });
+      menu.push({
+        id: 'refresh-history',
+        label: 'Обновить историю',
+        icon: 'refresh',
+        disabled: historyLoading,
+        onclick: () => void loadHistory()
+      });
+    }
+
+    return menu;
+  });
+
+  const currentTabItem = $derived(itemMenuItems.find((item) => item.radio === true && item.checked === true));
+  const currentTabLabel = $derived(currentTabItem?.label ?? 'Загрузка');
+  const currentTabIcon = $derived(currentTabItem?.icon ?? 'import');
 
   async function loadHistory(): Promise<void> {
     historyLoading = true;
@@ -98,7 +159,7 @@
     mapping = {};
     // Отчёт показываем на истории — иначе пользователь его не увидит.
     selectTab('history', true);
-    void focusTab('history');
+    void focusMenu();
   }
 
   async function runImport(currentMapping?: Record<string, number>): Promise<void> {
@@ -170,48 +231,23 @@
 {/snippet}
 
 <section class="page page-wide">
-  <PageToolbar title="Импорт остатков из 1С">
-    {#snippet tabs()}
-      <div class="import-tabs" role="tablist" use:tablist aria-label="Разделы импорта">
-        <button
-          type="button"
-          id="import-tab-upload"
-          role="tab"
-          class="import-tab"
-          class:active={tab === 'import'}
-          aria-selected={tab === 'import'}
-          aria-controls="import-panel-upload"
-          tabindex={tab === 'import' ? 0 : -1}
-          onclick={() => selectTab('import')}
-        >
-          Загрузка
-        </button>
-        <button
-          type="button"
-          id="import-tab-history"
-          role="tab"
-          class="import-tab"
-          class:active={tab === 'history'}
-          aria-selected={tab === 'history'}
-          aria-controls="import-panel-history"
-          tabindex={tab === 'history' ? 0 : -1}
-          onclick={() => selectTab('history')}
-        >
-          История
-        </button>
+  <PageToolbar title="Импорт остатков из 1С" actionsLabel="Разделы импорта">
+    {#snippet actions()}
+      <div class="import-menu" id="import-menu">
+        <ToolbarMenu
+          label="Разделы импорта"
+          items={itemMenuItems}
+          triggerLabel={currentTabLabel}
+          triggerIcon={currentTabIcon}
+          menuAlign="end"
+        />
       </div>
     {/snippet}
   </PageToolbar>
 
   <div class="import-layout">
     {#if tab === 'import'}
-    <div
-      class="card form-card"
-      id="import-panel-upload"
-      role="tabpanel"
-      aria-labelledby="import-tab-upload"
-      tabindex="0"
-    >
+    <div class="card form-card" id="import-panel-upload">
       {#if mappingColumns.length > 0}
         <div class="step-line" aria-hidden="true">
           <span class="step done">1 · Файл</span>
@@ -341,16 +377,7 @@
       {/if}
     </div>
     {:else}
-    <div
-      class="card history-card"
-      id="import-panel-history"
-      role="tabpanel"
-      aria-labelledby="import-tab-history"
-      tabindex="0"
-    >
-      <div class="card-head">
-        <Button variant="ghost" onclick={() => void loadHistory()}>Обновить</Button>
-      </div>
+    <div class="card history-card" id="import-panel-history">
 
       {#if result}<p class="success" role="status">{result}</p>{/if}
 
@@ -409,47 +436,14 @@
     margin-inline: auto;
   }
 
-  .import-tabs {
+  .import-menu {
     display: inline-flex;
-    gap: var(--space-2);
-    padding: 3px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg);
+    min-width: 0;
   }
 
-  .import-tab {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--control-height);
-    padding: 0 var(--space-3);
-    border: 1px solid transparent;
-    border-radius: var(--radius-xs);
-    background: transparent;
-    color: var(--muted);
-    font: inherit;
-    font-size: var(--font-sm);
-    font-weight: 500;
-    cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease;
-  }
-
-  .import-tab:hover {
-    background: var(--fill-tertiary);
-    color: var(--text);
-  }
-
-  /* Активный сегмент — «поднятая» поверхность, а не ещё одна синяя заливка. */
-  .import-tab.active {
-    border-color: var(--border);
-    background: var(--surface);
-    box-shadow: var(--shadow-sm);
-    color: var(--primary);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .import-tab {
-      transition: none;
+  @media (max-width: 480px) {
+    .import-menu :global(.trigger-label) {
+      display: none;
     }
   }
 
@@ -465,14 +459,6 @@
     border-radius: var(--radius-md);
     background: var(--surface);
     box-shadow: var(--shadow-sm);
-  }
-
-  .card-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    margin-bottom: var(--space-4);
   }
 
   .notice {
