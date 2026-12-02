@@ -67,35 +67,33 @@ ssh crm7-server "cd /srv/projects/crm7-test && docker compose logs --tail=100 ph
 | Стенд | `CRM7_VERSION` в `.env` | Образ в контейнерах |
 | --- | --- | --- |
 | `crm7-k` | `1.8.17` | `crm7-app/web:1.8.17` (= `sha-372d6b3`) |
-| `crm7-test` | `sha-f7448fb` | `ghcr.io/siteix-ru/crm7-app:sha-f7448fb`, `ghcr.io/siteix-ru/crm7-web:sha-f7448fb` |
+| `crm7-test` | `sha-d275d13` | `ghcr.io/siteix-ru/crm7-app:sha-d275d13`, `ghcr.io/siteix-ru/crm7-web:sha-d275d13` |
 | `crm7-demo` | `1.8.17` | `crm7-app/web:1.8.17` (те же digest) |
 
 Версия в таблице — это `CRM7_VERSION` в `.env` стенда, а не HEAD репозитория.
-Коммиты, меняющие только `docs/` и тесты, выкатки не требуют: после `sha-f7448fb`
-такими были `1d7f2ab` и `37b23ee`. Решение о новом релизе принимайте по
-`git diff --name-only <версия_стенда>..HEAD` — если изменения есть в `api/` или `frontend/src/`,
-нужен новый тег; если только в `docs/` и `*.test.ts` — можно оставить текущий.
+Коммиты, меняющие только `docs/` и тесты, выкатки не требуют. Решение о новом релизе
+принимайте по `git diff --name-only <версия_стенда>..HEAD` — если изменения есть в `api/`
+или `frontend/src/`, нужен новый тег; если только в `docs/` и `*.test.ts` — можно оставить
+текущий.
 
-`crm7-test` обновлён 03 декабря 2026 до `sha-f7448fb`:
-`build_images.py --skip-build --push --server root@172.30.173.240:22 --tag sha-f7448fb`
-и `release_crm7.py --env test --tag sha-f7448fb --server root@172.30.173.240:22`
-(ветка `feature/stage-3.4.5-security-access-hardening`): монолит `/settings` разделён на шесть
-самостоятельных страниц с `PageToolbar`, пункты вынесены в группу «Система» бокового меню,
-добавлен `SettingsShell`, `LegalDocumentsEditor` и реестр `sections.ts`; исправлены редирект
-`/settings` и lazy-загрузка страниц; восстановлены случайно перезаписанные `RequestCard.svelte`,
-`OrganizationSettings.svelte`, `StocksRepository.php`; добавлены глобальные дефолты единиц
-`CRM_DEFAULT_*` и вкладка «Единицы измерения» на складе.
-Миграций к применению не было (`applied 98, pending 0`); health `{"status":"ok","database":"ok"}`.
-В бандле `crm7-test-web` присутствуют отдельные чанки `SettingsModules`, `SettingsMail`,
-`SettingsDatabase`, `SettingsUpdates`.
+`crm7-test` обновлён 03 декабря 2026 до `sha-d275d13` (финальная версия дня):
+`build_images.py --skip-build --push --server root@172.30.173.240:22 --tag sha-d275d13`
+и `release_crm7.py --env test --tag sha-d275d13 --server root@172.30.173.240:22`.
+По результатам прицельного аудита убраны мёртвые импорты в страницах `views/settings`,
+пароль локального админа удалён из документации, обновлён тест шапки настроек.
+Миграций нет (`applied 98, pending 0`); health `{"status":"ok","database":"ok"}`.
+В бандле `crm7-test-web` — 16 отдельных чанков `Settings*`.
 Переменные `CRM_DEFAULT_*` на стенде не заданы — действуют встроенные дефолты (`шт`, `0.001`).
 Публичный вход `www.crm7.ru:21023` из локальной сети недоступен — собрать/выкатить
- можно через LAN-адрес `172.30.173.240` (alias `crm7-server`).
+можно через LAN-адрес `172.30.173.240` (alias `crm7-server`).
 
-Предыдущие обновления: `sha-6901304` (шапка `PageToolbar` и карточки `ModuleSettings` на
-`/settings/modules/requests`), `sha-961f5b0` (волны миграции legacy-шапок на `PageToolbar`,
-удалён глобальный CSS `.page-hero`), `sha-d7e6fe7` (единицы измерения/количество — снимки
-в заявках, цена по `PRICE_UNIT`, точность `DECIMAL(30,10)`, каталог `units`, миграции `094–097`).
+Предыдущие обновления 03 декабря: `sha-f7448fb` — разделение `/settings` на шесть страниц
+(`SettingsShell`, `LegalDocumentsEditor`, реестр `sections.ts`, пункты в группе «Система»),
+фикс редиректов и lazy-загрузки, восстановление перезаписанных файлов, `CRM_DEFAULT_*`
+и вкладка «Единицы измерения»; `sha-6901304` — шапка `PageToolbar` и карточки
+`ModuleSettings` на `/settings/modules/requests`. Ранее: `sha-961f5b0` (волны миграции
+legacy-шапок, удалён `.page-hero`), `sha-d7e6fe7` (снимки количества в заявках,
+`PRICE_UNIT`, `DECIMAL(30,10)`, каталог `units`, миграции `094–097`).
 
 Миграция `093_client_type.sql` применена на тест-стенде (`applied 93, pending 1` → `applied 94, pending 0`),
 health `ok`/`database ok`.
