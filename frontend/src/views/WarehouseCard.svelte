@@ -23,11 +23,25 @@
   import { router } from '../lib/router.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
-  import { tablist } from '../lib/a11y/tablist';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import Input from '../lib/components/ui/Input.svelte';
   import Modal from '../lib/components/ui/Modal.svelte';
   import SearchInput from '../lib/components/ui/SearchInput.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
+
+  interface WarehouseMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    radio?: boolean;
+    checked?: boolean;
+    separator?: boolean;
+    disabled?: boolean;
+    onclick: () => void;
+  }
+
+  type WarehouseTabId = 'main' | 'contacts' | 'prices' | 'access';
 
   let { id }: { id: number } = $props();
 
@@ -63,7 +77,7 @@
   let notice = $state('');
   let baseline = $state('');
 
-  let tab = $state<'main' | 'contacts' | 'prices' | 'access'>(
+  let tab = $state<WarehouseTabId>(
     auth.can('stocks.warehouses.edit')
       ? 'main'
       : auth.can('stocks.warehouses.access')
@@ -76,6 +90,82 @@
   );
   const canDeleteWarehouse = $derived(auth.can('stocks.warehouses.delete'));
   const canManageAccess = $derived(auth.can('stocks.warehouses.access'));
+
+  const warehouseTabs = $derived([
+    ...(canEditWarehouse
+      ? ([
+          { id: 'main', label: 'Основное', icon: 'overview' },
+          { id: 'contacts', label: 'Контакты', icon: 'user' }
+        ] as const)
+      : []),
+    ...(canEditWarehouse && appSettings.pricesEnabled
+      ? ([{ id: 'prices', label: 'Цены', icon: 'price' }] as const)
+      : []),
+    ...(canManageAccess
+      ? ([{ id: 'access', label: 'Доступ', icon: 'key' }] as const)
+      : [])
+  ]);
+
+  const itemMenuItems = $derived.by((): WarehouseMenuItem[] => {
+    const noop = (): void => {};
+    const items: WarehouseMenuItem[] = [
+      {
+        id: 'back',
+        label: 'Назад к списку',
+        icon: 'arrow-left',
+        onclick: () => router.navigate('/stocks/warehouses')
+      },
+      { id: 'sep-nav', label: '', separator: true, onclick: noop }
+    ];
+
+    for (const entry of warehouseTabs) {
+      items.push({
+        id: `tab-${entry.id}`,
+        label: entry.label,
+        icon: entry.icon,
+        radio: true,
+        checked: tab === entry.id,
+        onclick: () => (tab = entry.id)
+      });
+    }
+
+    if (!isNew && canDeleteWarehouse) {
+      items.push({ id: 'sep-actions', label: '', separator: true, onclick: noop });
+      items.push({
+        id: 'delete',
+        label: 'Удалить',
+        icon: 'trash',
+        disabled: busy,
+        onclick: () => void removeWarehouse()
+      });
+    }
+
+    return items;
+  });
+
+  const currentTabItem = $derived(
+    itemMenuItems.find((item) => item.radio === true && item.checked === true)
+  );
+  const currentTabLabel = $derived(currentTabItem?.label ?? 'Основное');
+  const currentTabIcon = $derived(currentTabItem?.icon ?? 'overview');
+
+  const descriptionText = $derived(
+    isNew
+      ? 'Заполните данные склада'
+      : warehouse
+        ? `${typeTitle(warehouse.type)}${warehouse.is_default ? ' · По умолчанию' : ''}`
+        : 'Загрузка…'
+  );
+  const statusText = $derived(
+    isNew ? 'Новый' : warehouse ? (warehouse.active ? 'Активен' : 'Отключён') : 'Загрузка…'
+  );
+
+  $effect(() => {
+    if (!warehouseTabs.some((entry) => entry.id === tab)) {
+      tab = 'main';
+    }
+  });
+
   let priceTypes = $state<PriceType[]>([]);
   let priceTypeIds = $state<number[]>([]);
 
@@ -418,92 +508,35 @@
 </script>
 
 <section class="page">
-  <div class="page-hero">
-    <div class="head">
-      <a
-        class="back"
-        href="#/stocks/warehouses"
-        title="К списку складов"
-      >
-        <Icon name="arrow-left" size={16} />
-      </a>
-      <div class="head-title">
-        <h1>{isNew ? 'Новый склад' : (warehouse?.name ?? 'Склад')}</h1>
-        <p class="sub">
-          {#if isNew}
-            Заполните данные склада
-          {:else if warehouse}
-            {typeTitle(warehouse.type)}{#if warehouse.is_default} · По умолчанию{/if}
-          {:else}
-            Загрузка…
-          {/if}
-        </p>
-      </div>
-      <div class="head-actions">
-        <span class="status-badge" class:off={!isNew && warehouse !== null && !warehouse.active}>
-          {#if isNew}
-            Новый
-          {:else if warehouse}
-            {warehouse.active ? 'Активен' : 'Отключён'}
-          {:else}
-            Загрузка…
-          {/if}
+  <PageToolbar
+    title={isNew ? 'Новый склад' : (warehouse?.name ?? 'Склад')}
+    description={descriptionText}
+    actionsLabel="Разделы и действия склада"
+  >
+    {#snippet meta()}
+      <div class="item-meta">
+        <span>Склад</span>
+        <span
+          class="status-badge"
+          class:off={!isNew && warehouse !== null && !warehouse.active}
+        >
+          {statusText}
         </span>
-        <div class="tab-icons" role="tablist" use:tablist aria-label="Разделы склада">
-          {#if canEditWarehouse}
-          <button
-            type="button"
-            class:active={tab === 'main'}
-            role="tab"
-            aria-selected={tab === 'main'}
-            title="Основное"
-            aria-label="Основное"
-            onclick={() => (tab = 'main')}
-          >
-            <Icon name="overview" size={18} />
-          </button>
-          <button
-            type="button"
-            class:active={tab === 'contacts'}
-            role="tab"
-            aria-selected={tab === 'contacts'}
-            title="Контакты"
-            aria-label="Контакты"
-            onclick={() => (tab = 'contacts')}
-          >
-            <Icon name="user" size={18} />
-          </button>
-          {#if appSettings.pricesEnabled}
-            <button
-              type="button"
-              class:active={tab === 'prices'}
-              role="tab"
-              aria-selected={tab === 'prices'}
-              title="Цены"
-              aria-label="Цены"
-              onclick={() => (tab = 'prices')}
-            >
-              <Icon name="price" size={18} />
-            </button>
-          {/if}
-          {/if}
-          {#if canManageAccess}
-          <button
-            type="button"
-            class:active={tab === 'access'}
-            role="tab"
-            aria-selected={tab === 'access'}
-            title="Доступ"
-            aria-label="Доступ"
-            onclick={() => (tab = 'access')}
-          >
-            <Icon name="key" size={18} />
-          </button>
-          {/if}
-        </div>
       </div>
-    </div>
-  </div>
+    {/snippet}
+
+    {#snippet actions()}
+      <div class="item-menu">
+        <ToolbarMenu
+          label="Разделы и действия склада"
+          items={itemMenuItems}
+          triggerLabel={currentTabLabel}
+          triggerIcon={currentTabIcon}
+          menuAlign="end"
+        />
+      </div>
+    {/snippet}
+  </PageToolbar>
 
 
   {#if loading}
@@ -703,11 +736,6 @@
 
     {#if canEditWarehouse || canDeleteWarehouse}
     <div class="edit-actions">
-      {#if canDeleteWarehouse && !isNew}
-        <Button variant="danger" loading={busy} onclick={() => void removeWarehouse()}>
-          Удалить
-        </Button>
-      {/if}
       {#if canEditWarehouse}
         <span class="save-state" class:dirty={dirty}>
           {#if isNew}
@@ -880,29 +908,12 @@
     margin-inline: auto;
   }
 
-  .head {
+  .item-meta {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-  }
-
-  .head-title {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .head-title h1 {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .head-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    margin-left: auto;
+    gap: var(--space-2);
+    color: var(--text-description);
+    font-size: 13px;
   }
 
   .status-badge {
@@ -925,61 +936,15 @@
     color: var(--text-description);
   }
 
-  .tab-icons {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .tab-icons button {
+  .item-menu {
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: var(--text-description);
-    cursor: pointer;
-    transition: color 0.15s ease, background-color 0.15s ease;
+    min-width: 0;
   }
 
-  .tab-icons button:hover {
-    background: var(--fill-tertiary);
-    color: var(--text);
-  }
-
-  .tab-icons button.active {
-    background: none;
-    color: var(--primary);
-  }
-
-  .back {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--control-height);
-    height: var(--control-height);
-    flex: 0 0 auto;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    color: var(--text);
-    background: var(--surface);
-  }
-
-  .back:hover {
-    border-color: var(--primary);
-    color: var(--primary);
-  }
-
-  h1 {
-    margin: 0;
-    font-size: var(--font-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--text);
+  @media (max-width: 480px) {
+    .item-menu :global(.trigger-label) {
+      display: none;
+    }
   }
 
   h2 {
@@ -987,20 +952,6 @@
     font-size: 16px;
     font-weight: 600;
     color: var(--text);
-  }
-
-  .sub {
-    margin: 2px 0 0;
-    font-size: 14px;
-    color: var(--text-description);
-  }
-
-  @media (max-width: 720px) {
-    .head-actions {
-      width: 100%;
-      margin-left: 0;
-      justify-content: space-between;
-    }
   }
 
   .card {

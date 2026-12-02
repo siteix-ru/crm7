@@ -126,6 +126,7 @@ CI (GitHub Actions) гоняет `php -l`, `svelte-check`, `vitest`, `vite build
 - [`docs/quantity-units-next-steps.md`](docs/quantity-units-next-steps.md) — оставшийся план по единицам измерения/количеству (каталог `units`, defaults, per-warehouse, комплекты, лоты, e2e) и статус шагов.
 - [`docs/stk-item-edit-header-plan.md`](docs/stk-item-edit-header-plan.md) — план переделки шапки STK-ITEM-EDIT на `PageToolbar` + одно `ToolbarMenu` по образцу STK-LIST/CLI-CARD.
 - [`docs/stk-item-card-header-plan.md`](docs/stk-item-card-header-plan.md) — план переделки шапки STK-ITEM-CARD на тот же каркас `PageToolbar` + одно `ToolbarMenu`.
+- [`docs/wh-edit-header-plan.md`](docs/wh-edit-header-plan.md) — план переделки шапки WH-EDIT/WH-NEW на `PageToolbar` + одно `ToolbarMenu`.
 - [`docs/reference-requests.md`](docs/reference-requests.md) — эталон раздела «Заявки» (REQ-LIST + REQ-CARD + модалки): контракты, антипаттерны и чек-лист приёмки для следующих разделов.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — процесс, ветки, PR, правила.
 - [`docs/deploy.md`](docs/deploy.md), [`docs/images.md`](docs/images.md), [`docs/migrations.md`](docs/migrations.md).
