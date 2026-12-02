@@ -135,6 +135,7 @@ CI (GitHub Actions) гоняет `php -l`, `svelte-check`, `vitest`, `vite build
 - [`docs/wave3-cards-header-plan.md`](docs/wave3-cards-header-plan.md) — волна 3 плана legacy-шапок: WH-VIEW и PROFILE на `PageToolbar` + одно `ToolbarMenu`.
 - [`docs/wave4-boundary-pages-header-plan.md`](docs/wave4-boundary-pages-header-plan.md) — волна 4 плана legacy-шапок: USER-PROFILE и ABOUT на `PageToolbar`; SETTINGS оставлена как рабочее пространство.
 - [`docs/wave5-cleanup-plan.md`](docs/wave5-cleanup-plan.md) — волна 5: удаление legacy-стилей `.page-hero`, обновление тестов и итоги миграции шапок.
+- [`docs/settings-modules-requests-header-plan.md`](docs/settings-modules-requests-header-plan.md) — план переделки страницы `/settings/modules/requests` на `PageToolbar` + одно `ToolbarMenu`, карточки параметров/доступа и чипсы ролей.
 - [`docs/legacy-headers-migration-plan.md`](docs/legacy-headers-migration-plan.md) — реестр legacy-шапок и волны их переделки на эталонный каркас (все 5 волн завершены).
 - [`docs/reference-requests.md`](docs/reference-requests.md) — эталон раздела «Заявки» (REQ-LIST + REQ-CARD + модалки): контракты, антипаттерны и чек-лист приёмки для следующих разделов.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — процесс, ветки, PR, правила.
@@ -155,4 +156,4 @@ CI (GitHub Actions) гоняет `php -l`, `svelte-check`, `vitest`, `vite build
   сервера, версии стендов.
 - Дата последнего обновления — в конце файла.
 
-Обновлено: 2026-11-30
+Обновлено: 2026-12-02
