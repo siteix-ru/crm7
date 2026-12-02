@@ -293,12 +293,21 @@ ADD COLUMN PRICE_UNIT VARCHAR(50) NULL;
 - `GET` отдают `quantity`, `quantity_sale`, `unit_sale`, `unit_storage`, `conversion_factor`, `qty_*`.
 - **Не рекомендуется** менять `quantity` на sale-unit (риск для `StockReservationService`/отчётов).
 
-### Каталог единиц — фаза 3 (не блокирует фазу 1)
+### Каталог единиц — реализовано (миграция `097`, Фаза 3)
 
-Таблица `units(code, name, dimension, base_code, factor_to_base, precision)`; валидация
-`dimension(unit_sale)==dimension(unit_storage)`; конвертация `t↔g`,`l↔ml`,`kg↔g`,`m↔cm`,`шт↔упак`.
-В фазе 1 достаточно **явного числового `conversion_factor` + проверки совместимости**.
-`nomenclature.UNIT` сейчас свободная строка — конвертация «вслепую» невозможна.
+`units(code,title,dimension,base_code,factor_to_base,precision,sort)`; seed: `шт`, `г`, `кг`, `т`, `мл`, `л`, `мм`, `см`, `м`.
+`App\Stocks\UnitCatalog`: `assertCompatible()` (разные `dimension` → `422 unit_dimension_mismatch`),
+`factorBetween(sale,storage) = factor_to_base(sale)/factor_to_base(storage)`, `factorToBase()`, `find()`, `all()`.
+`GET /api/v2/units` (только авторизованные). `StocksService::normalizeQtyFields()`:
+
+- несовместимость проверяется для `unit_storage`, `unit_sale`, `price_unit`, если единицы известны каталогу;
+- при смене единиц и **отсутствии явного** `sale_to_storage_factor` фактор выводится из каталога
+  (`г→т = 1e-6`, `мл→л = 1e-3`), при явном — он побеждает;
+- неизвестные единицы (свободная строка `UNIT`, «уп.») не блокируются и используют прежний фактор/дефолт.
+
+`nomenclature.UNIT*` остаются свободными строками — FK нет, старые данные не мигрируются.
+Проверки: `api/tests/unit-catalog.php` (15), API-проверка на `crm_local`.
+Открытый вопрос: UI управления каталогом пока не делали (см. план).
 
 ---
 

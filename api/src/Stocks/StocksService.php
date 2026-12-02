@@ -76,7 +76,8 @@ final class StocksService
         private readonly SettingsRepository $settings = new SettingsRepository(),
         private readonly ItemTypeService $itemTypes = new ItemTypeService(),
         private readonly StockImportIdempotencyRepository $idem = new StockImportIdempotencyRepository(),
-        private readonly StockReservationRepository $reservations = new StockReservationRepository()
+        private readonly StockReservationRepository $reservations = new StockReservationRepository(),
+        private readonly UnitCatalog $units = new UnitCatalog()
     ) {
     }
 
@@ -1673,7 +1674,27 @@ final class StocksService
 
         $fields['qty_step'] = $this->positiveQty($input, 'qty_step', $current['qty_step'] ?? null, UnitConversion::DEFAULT_QTY_STEP);
         $fields['qty_min'] = $this->positiveQty($input, 'qty_min', $current['qty_min'] ?? null, UnitConversion::DEFAULT_QTY_MIN);
-        $fields['sale_to_storage_factor'] = $this->positiveQty($input, 'sale_to_storage_factor', $current['sale_to_storage_factor'] ?? null, UnitConversion::DEFAULT_FACTOR);
+
+        // Каталог единиц (миграция 097) проверяет совместимость величин, но не
+        // перезаписывает явный фактор и не ломает пользовательские единицы.
+        $this->units->assertCompatible($fields['unit_storage'], $fields['unit_sale'], $priceUnit);
+        $factor = $this->positiveQty($input, 'sale_to_storage_factor', $current['sale_to_storage_factor'] ?? null, UnitConversion::DEFAULT_FACTOR);
+
+        $explicitFactor = array_key_exists('sale_to_storage_factor', $input)
+            && $input['sale_to_storage_factor'] !== null
+            && $input['sale_to_storage_factor'] !== '';
+        $unitsChanged = $fields['unit_sale'] !== trim((string) ($current['unit_sale'] ?? ''))
+            || $fields['unit_storage'] !== trim((string) ($current['unit_storage'] ?? $unit));
+
+        if (!$explicitFactor && $unitsChanged) {
+            $derived = $this->units->factorBetween($fields['unit_sale'], $fields['unit_storage']);
+
+            if ($derived !== null) {
+                $factor = $derived;
+            }
+        }
+
+        $fields['sale_to_storage_factor'] = $factor;
 
         if (mb_strlen($fields['unit_storage']) > 50 || mb_strlen($fields['unit_sale']) > 50) {
             throw new HttpException(422, 'validation_error', 'Единица измерения слишком длинная');
