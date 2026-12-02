@@ -11,7 +11,19 @@
   import { router } from '../lib/router.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
+
+  interface SubstitutionMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    separator?: boolean;
+    disabled?: boolean;
+    title?: string;
+    onclick: () => void;
+  }
 
   let { id }: { id: number } = $props();
 
@@ -44,6 +56,39 @@
     }
 
     return item.date_from > today ? 'Удалить замещение' : 'Завершить замещение';
+  });
+
+  // Подпись разрушительного пункта зависит от даты начала: будущее замещение
+  // удаляется, уже начавшееся — завершается. Логика перенесена из шапки без
+  // изменений, поэтому пункт не сворачивается в одну формулировку.
+  const deleteLabel = $derived(
+    item !== null && item.date_from <= today ? 'Завершить замещение' : 'Удалить замещение'
+  );
+
+  const menuItems = $derived.by((): SubstitutionMenuItem[] => {
+    const noop = (): void => {};
+    const menu: SubstitutionMenuItem[] = [
+      {
+        id: 'back',
+        label: 'Назад к замещениям',
+        icon: 'arrow-left',
+        onclick: () => router.navigate('/substitutions')
+      }
+    ];
+
+    if (item !== null && editable) {
+      menu.push({ id: 'sep-actions', label: '', separator: true, onclick: noop });
+      menu.push({
+        id: 'delete',
+        label: deleteLabel,
+        icon: 'trash',
+        title: deleteTitle,
+        disabled: saving || deleting,
+        onclick: () => void remove()
+      });
+    }
+
+    return menu;
   });
 
   $effect(() => {
@@ -150,43 +195,23 @@
 </script>
 
 <section class="page">
-  <div class="page-hero">
-    <div class="head">
-      <button
-        type="button"
-        class="back"
-        title="Вернуться к замещениям"
-        aria-label="Вернуться к замещениям"
-        onclick={() => router.navigate('/substitutions')}
-      >
-        <Icon name="arrow-left" size={16} />
-      </button>
-      <div class="head-text">
-        <h1>Редактирование замещения</h1>
-        <p class="sub">
-          Изменения периода и участников пересчитают заявки на время замещения.
-        </p>
+  <PageToolbar
+    title="Редактирование замещения"
+    description="Изменения периода и участников пересчитают заявки на время замещения."
+    actionsLabel="Действия замещения"
+  >
+    {#snippet actions()}
+      <div class="page-menu">
+        <ToolbarMenu
+          label="Действия замещения"
+          items={menuItems}
+          triggerLabel="Действия"
+          triggerIcon="more"
+          menuAlign="end"
+        />
       </div>
-      {#if item && editable}
-        <div class="head-actions">
-          <button
-            type="button"
-            class="icon-btn danger"
-            title={deleteTitle}
-            aria-label={deleteTitle}
-            disabled={saving || deleting}
-            onclick={() => void remove()}
-          >
-            {#if deleting}
-              <Spinner size={16} />
-            {:else}
-              <Icon name="trash" size={16} />
-            {/if}
-          </button>
-        </div>
-      {/if}
-    </div>
-  </div>
+    {/snippet}
+  </PageToolbar>
 
   {#if error}
     <div class="alert" role="alert">
@@ -274,85 +299,15 @@
     width: 100%;
   }
 
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .icon-btn {
+  .page-menu {
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text-description);
-    cursor: pointer;
-    transition: color 0.12s ease, border-color 0.12s ease;
-  }
-
-  .icon-btn:hover:not(:disabled) {
-    border-color: var(--error-border);
-    color: var(--danger);
-  }
-
-  .icon-btn:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-
-  .back {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    flex: 0 0 auto;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    cursor: pointer;
-  }
-
-  .back:hover {
-    border-color: var(--primary-hover);
-    color: var(--primary-hover);
-  }
-
-  .head-text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
     min-width: 0;
   }
 
-  h1 {
-    margin: 0;
-    font-size: var(--font-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--text);
-  }
-
-  .sub {
-    margin: 0;
-    font-size: 14px;
-    color: var(--text-description);
-  }
-
-  .head-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex: 0 0 auto;
-    margin-left: auto;
+  @media (max-width: 480px) {
+    .page-menu :global(.trigger-label) {
+      display: none;
+    }
   }
 
   .alert,

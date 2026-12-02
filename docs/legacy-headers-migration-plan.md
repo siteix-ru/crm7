@@ -107,9 +107,12 @@ REQ-CARD, CLI-CARD, STAFF-CARD.
 `#/requests` и контекст возврата теряет. При переделке пункт «Назад» должен
 учитывать `returnTo` через `normalizeReturnTo` — как уже сделано в STAFF-CARD и CLI-CARD.
 
-### Волна 2 — «форма + назад + удаление» (3 страницы)
+### Волна 2 — «форма + назад + удаление» (3 страницы) — ✅ сделано
 
 `PriceTypeEdit` → `StockGroupEdit` → `SubstitutionEdit`
+
+Подробности и результаты проверок — в
+[`wave2-edit-pages-header-plan.md`](wave2-edit-pages-header-plan.md).
 
 Меню: «Назад к списку» → «Удалить» (для существующей записи). Причина блокировки удаления
 в `title`, `disabled` при `saving`/`deleting`/непустом составе.

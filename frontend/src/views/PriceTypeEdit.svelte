@@ -11,7 +11,19 @@
   import Button from '../lib/components/ui/Button.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
   import Input from '../lib/components/ui/Input.svelte';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
+
+  interface PriceTypeMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    separator?: boolean;
+    disabled?: boolean;
+    title?: string;
+    onclick: () => void;
+  }
 
   let { id }: { id: number } = $props();
 
@@ -38,6 +50,32 @@
     }
 
     return 'Удалить тип цен';
+  });
+
+  const menuItems = $derived.by((): PriceTypeMenuItem[] => {
+    const noop = (): void => {};
+    const items: PriceTypeMenuItem[] = [
+      {
+        id: 'back',
+        label: 'Назад к типам цен',
+        icon: 'arrow-left',
+        onclick: () => router.navigate('/stocks/price-types')
+      }
+    ];
+
+    if (!isNew) {
+      items.push({ id: 'sep-actions', label: '', separator: true, onclick: noop });
+      items.push({
+        id: 'delete',
+        label: 'Удалить тип цен',
+        icon: 'trash',
+        title: deleteTitle,
+        disabled: saving || deleting || deleteLocked,
+        onclick: () => void removeType()
+      });
+    }
+
+    return items;
   });
 
   $effect(() => {
@@ -148,45 +186,25 @@
 </script>
 
 <section class="page">
-  <div class="hero page-hero">
-    <div class="head">
-      <button
-        type="button"
-        class="back"
-        title="Вернуться к типам цен"
-        aria-label="Вернуться к типам цен"
-        onclick={() => router.navigate('/stocks/price-types')}
-      >
-        <Icon name="arrow-left" size={16} />
-      </button>
-      <div class="head-text">
-        <h1>{isNew ? 'Новый тип цен' : 'Редактирование типа цен'}</h1>
-        <p class="sub">
-          {isNew
-            ? 'Укажите название — код сгенерируется автоматически.'
-            : 'Название видно клиентам и сотрудникам при выборе типа профиля.'}
-        </p>
+  <PageToolbar
+    title={isNew ? 'Новый тип цен' : 'Редактирование типа цен'}
+    description={isNew
+      ? 'Укажите название — код сгенерируется автоматически.'
+      : 'Название видно клиентам и сотрудникам при выборе типа профиля.'}
+    actionsLabel="Действия типа цен"
+  >
+    {#snippet actions()}
+      <div class="page-menu">
+        <ToolbarMenu
+          label="Действия типа цен"
+          items={menuItems}
+          triggerLabel="Действия"
+          triggerIcon="more"
+          menuAlign="end"
+        />
       </div>
-      {#if !isNew}
-        <div class="head-actions">
-          <button
-            type="button"
-            class="icon-btn danger"
-            title={deleteTitle}
-            aria-label="Удалить тип цен"
-            disabled={saving || deleting || deleteLocked}
-            onclick={() => void removeType()}
-          >
-            {#if deleting}
-              <Spinner size={16} />
-            {:else}
-              <Icon name="trash" size={16} />
-            {/if}
-          </button>
-        </div>
-      {/if}
-    </div>
-  </div>
+    {/snippet}
+  </PageToolbar>
 
   {#if error}
     <div class="alert" role="alert">
@@ -319,99 +337,21 @@
     width: 100%;
   }
 
-  .hero {
-    padding: var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    box-shadow: var(--shadow-sm);
-  }
-
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .icon-btn {
+  .page-menu {
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text-description);
-    cursor: pointer;
-    transition: color 0.12s ease, border-color 0.12s ease;
-  }
-
-  .icon-btn:hover:not(:disabled) {
-    border-color: var(--error-border);
-    color: var(--danger);
-  }
-
-  .icon-btn:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-
-  .back {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    flex: 0 0 auto;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    cursor: pointer;
-  }
-
-  .back:hover {
-    border-color: var(--primary-hover);
-    color: var(--primary-hover);
-  }
-
-  .head-text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
     min-width: 0;
   }
 
-  h1 {
-    margin: 0;
-    font-size: var(--font-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--text);
+  @media (max-width: 480px) {
+    .page-menu :global(.trigger-label) {
+      display: none;
+    }
   }
 
   h2 {
     margin: 0;
     font-size: 16px;
     font-weight: 600;
-  }
-
-  .sub {
-    margin: 0;
-    font-size: 14px;
-    color: var(--text-description);
-  }
-
-  .head-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex: 0 0 auto;
-    margin-left: auto;
   }
 
   .alert,
