@@ -1,43 +1,28 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { router } from '../../lib/router.svelte';
-  import { auth } from '../../lib/stores/auth.svelte';
-  import { appSettings } from '../../lib/stores/app-settings.svelte';
+  import { firstVisibleRoute, hasAnySettingsSection } from '../../lib/settings/sections';
 
-  // Рдирект на первый доступный раздел настроек
+  let message = $state('Перенаправление на настройки…');
+
   onMount(() => {
-    const firstRoute = getFirstVisibleRoute();
-    if (firstRoute) {
-      router.navigate(firstRoute, true);
+    // Легаси-ссылка на бывший таб «Общие» ведёт на отдельную страницу организации.
+    if (router.current.path === '/settings/general') {
+      router.navigate('/organization', true);
+      return;
     }
-  });
 
-  function getFirstVisibleRoute(): string | null {
-    // Порядок приоритета соответствует NavigationRegistry
-    if (auth.can('roles.manage')) {
-      return '#/settings/modules';
+    if (!hasAnySettingsSection()) {
+      message = 'Для вашей роли нет доступных разделов настроек.';
+      return;
     }
-    if (appSettings.mailEnabled && (auth.can('mail.manage') || auth.can('mail.send'))) {
-      return '#/settings/mail';
-    }
-    if (auth.can('messengers.manage')) {
-      return '#/settings/messengers';
-    }
-    if (auth.can('settings.manage')) {
-      return '#/settings/docs';
-    }
-    if (auth.can('roles.manage')) {
-      return '#/settings/database';
-    }
-    if (auth.can('roles.manage')) {
-      return '#/settings/updates';
-    }
-    return null;
-  }
+
+    router.navigate(firstVisibleRoute(), true);
+  });
 </script>
 
 <div class="center">
-  <p>Перенаправление на настройки…</p>
+  <p>{message}</p>
 </div>
 
 <style>

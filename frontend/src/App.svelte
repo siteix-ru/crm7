@@ -20,13 +20,6 @@
   import ResetPassword from './views/ResetPassword.svelte';
   import Legal from './views/Legal.svelte';
   import NotFound from './views/NotFound.svelte';
-  import SettingsIndex from './views/settings/SettingsIndex.svelte';
-  import SettingsModules from './views/settings/SettingsModules.svelte';
-  import SettingsMail from './views/settings/SettingsMail.svelte';
-  import SettingsMessengers from './views/settings/SettingsMessengers.svelte';
-  import SettingsDocs from './views/settings/SettingsDocs.svelte';
-  import SettingsDatabase from './views/settings/SettingsDatabase.svelte';
-  import SettingsUpdates from './views/settings/SettingsUpdates.svelte';
 
   onMount(() => {
     void auth.bootstrap();
@@ -238,40 +231,40 @@
     {:else if route === '/organization'}
       <LazyView load={views.organizationSettings} />
     {:else if route === '/settings' || route === '/settings/general'}
-      <SettingsIndex />
+      <LazyView load={views.settingsIndex} />
     {:else if route.startsWith('/settings/modules')}
       {#if auth.can('roles.manage')}
-        <SettingsModules />
+        <LazyView load={views.settingsModules} />
       {:else}
         <NotFound />
       {/if}
     {:else if route.startsWith('/settings/mail')}
       {#if auth.can('mail.manage') || auth.can('mail.send')}
-        <SettingsMail />
+        <LazyView load={views.settingsMail} />
       {:else}
         <NotFound />
       {/if}
     {:else if route.startsWith('/settings/messengers')}
       {#if auth.can('messengers.manage')}
-        <SettingsMessengers />
+        <LazyView load={views.settingsMessengers} />
       {:else}
         <NotFound />
       {/if}
     {:else if route.startsWith('/settings/docs')}
       {#if auth.can('settings.manage')}
-        <SettingsDocs />
+        <LazyView load={views.settingsDocs} />
       {:else}
         <NotFound />
       {/if}
     {:else if route.startsWith('/settings/database')}
       {#if auth.can('roles.manage')}
-        <SettingsDatabase />
+        <LazyView load={views.settingsDatabase} />
       {:else}
         <NotFound />
       {/if}
     {:else if route.startsWith('/settings/updates')}
       {#if auth.can('roles.manage')}
-        <SettingsUpdates />
+        <LazyView load={views.settingsUpdates} />
       {:else}
         <NotFound />
       {/if}
