@@ -2,17 +2,9 @@
   import { onMount } from 'svelte';
   import { ApiError } from '../lib/api/client';
   import { Sequence } from '../lib/async-sequence';
-  import {
-    listModules,
-    saveModules,
-    type ModuleItem,
-    type ModuleRole,
-  } from '../lib/api/admin';
+  import { listModules, type ModuleItem, type ModuleRole } from '../lib/api/admin';
   import { auth } from '../lib/stores/auth.svelte';
   import { appSettings } from '../lib/stores/app-settings.svelte';
-  import { router } from '../lib/router.svelte';
-  import Button from '../lib/components/ui/Button.svelte';
-  import Icon from '../lib/components/ui/Icon.svelte';
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
   import ModuleSettings from '../lib/components/settings/ModuleSettings.svelte';
@@ -34,9 +26,6 @@
 
   const embedded = $derived(section !== null);
 
-
-
-
   let tab = $state<'modules' | 'docs'>('modules');
 
   $effect(() => {
@@ -45,14 +34,10 @@
     }
   });
 
-  let error = $state('');
-  let docsError = $state('');
-
   const modulesSequence = new Sequence();
 
   let modules = $state<ModuleItem[]>([]);
   let moduleRoles = $state<ModuleRole[]>([]);
-  let modulesBaseline = $state('');
 
   const moduleOrder = [
     'requests',
@@ -82,11 +67,7 @@
       ? sortedModules
       : sortedModules.filter((module) => module.code === moduleCode)
   );
-  const moduleRoleOptions = $derived(
-    moduleRoles.map((role) => ({ value: String(role.level), label: role.title }))
-  );
   let modulesLoading = $state(false);
-  let modulesNotice = $state('');
   let modulesError = $state('');
 
   const canManageRoles = $derived(auth.can('roles.manage'));
@@ -117,8 +98,6 @@
 
     modulesLoading = true;
     modulesError = '';
-    modulesNotice = '';
-    
 
     try {
       const data = await listModules();
@@ -129,7 +108,6 @@
 
       modules = data.modules;
       moduleRoles = data.roles;
-      modulesBaseline = JSON.stringify(data.modules);
       onmoduleschange?.(data.modules);
     } catch (cause) {
       if (modulesSequence.isCurrent(token)) {
@@ -143,14 +121,10 @@
   function onModuleSaved(next: ModuleItem[]): void {
     // Приходит полный список модулей после POST /admin/modules.
     modules = next;
-    modulesBaseline = JSON.stringify(next);
-    
     onmoduleschange?.(next);
     void appSettings.load();
     onsaved?.();
   }
-
-
 </script>
 
 <svelte:element this={embedded ? 'div' : 'section'} class="page">
@@ -167,12 +141,8 @@
     </div>
   {/if}
 
-  {#if error}<div class="alert">{error}</div>{/if}
-  {#if docsError}<div class="alert">{docsError}</div>{/if}
-
   {#if tab === 'modules'}
     {#if modulesError}<div class="alert">{modulesError}</div>{/if}
-    {#if modulesNotice}<div class="notice">{modulesNotice}</div>{/if}
 
     {#if modulesLoading}
       <div class="center"><Spinner /></div>
@@ -201,7 +171,6 @@
     {/if}
   {/if}
 
-
   {#if tab === 'docs'}
     <LegalDocumentsEditor />
   {/if}
@@ -214,8 +183,6 @@
     flex-direction: column;
     gap: var(--space-4);
   }
-
-
 
   .tabs {
     display: flex;
@@ -240,93 +207,6 @@
     font-weight: 500;
   }
 
-
-
-
-  .card {
-    padding: var(--space-4);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-sm);
-  }
-
-  .form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-  }
-
-
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    font-size: 13px;
-    color: var(--muted);
-  }
-
-  label input,
-  label select,
-  label textarea {
-    padding: 8px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    font: inherit;
-    background: var(--surface);
-    color: var(--text);
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
-  }
-
-  label input:focus,
-  label select:focus,
-  label textarea:focus {
-    outline: none;
-    border-color: var(--primary);
-    box-shadow: 0 0 0 2px var(--focus-ring);
-  }
-
-  label textarea {
-    resize: vertical;
-    line-height: 1.5;
-  }
-
-
-  .docs {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-  }
-
-  .doc-tabs {
-    display: flex;
-    gap: var(--space-2);
-    flex-wrap: wrap;
-  }
-
-  .doc-tabs button {
-    padding: 7px 16px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--muted);
-    cursor: pointer;
-    font: inherit;
-    font-size: 13px;
-  }
-
-  .doc-tabs button.active {
-    border-color: var(--primary);
-    color: var(--primary);
-    font-weight: 500;
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
   .hint {
     margin: 0;
     color: var(--muted);
@@ -339,14 +219,6 @@
     border-radius: var(--radius-sm);
     background: var(--danger-bg);
     color: var(--danger);
-    font-size: 13px;
-  }
-
-  .notice {
-    padding: 8px 12px;
-    border-radius: var(--radius-sm);
-    background: var(--success-bg);
-    color: var(--success-text);
     font-size: 13px;
   }
 
