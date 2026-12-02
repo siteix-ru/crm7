@@ -12,10 +12,23 @@
   import { router } from '../lib/router.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import Input from '../lib/components/ui/Input.svelte';
   import Modal from '../lib/components/ui/Modal.svelte';
   import Pager from '../lib/components/ui/Pager.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
+
+  interface TypeMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    separator?: boolean;
+    disabled?: boolean;
+    title?: string;
+    dialog?: boolean;
+    onclick: () => void;
+  }
 
   let { id }: { id: number } = $props();
 
@@ -54,6 +67,56 @@
     }
 
     return 'Удалить тип';
+  });
+
+  const descriptionText = $derived(
+    isNew
+      ? 'Задайте название и описание — код создастся автоматически.'
+      : 'Измените название, описание или доступность типа в карточке номенклатуры.'
+  );
+  const statusText = $derived(enabled ? 'доступен' : 'отключён');
+
+  const itemMenuItems = $derived.by((): TypeMenuItem[] => {
+    const noop = (): void => {};
+    const menu: TypeMenuItem[] = [
+      {
+        id: 'back',
+        label: 'Назад к списку',
+        icon: 'arrow-left',
+        onclick: () => router.navigate('/stocks/types')
+      }
+    ];
+
+    const actions: TypeMenuItem[] = [];
+
+    if (!isNew && items.length > 0) {
+      actions.push({
+        id: 'all-items',
+        label: 'Все позиции типа',
+        icon: 'stocks',
+        dialog: true,
+        onclick: openItems
+      });
+    }
+
+    if (!isNew) {
+      actions.push({
+        id: 'delete',
+        label: 'Удалить',
+        icon: 'trash',
+        title: deleteTitle,
+        disabled:
+          saving || deleting || (type?.positions_count ?? 0) > 0 || type?.is_last === true,
+        onclick: () => void removeType()
+      });
+    }
+
+    if (actions.length > 0) {
+      menu.push({ id: 'sep-actions', label: '', separator: true, onclick: noop });
+      menu.push(...actions);
+    }
+
+    return menu;
   });
 
   $effect(() => {
@@ -170,45 +233,30 @@
 </script>
 
 <section class="page">
-  <div class="hero page-hero">
-    <div class="head">
-      <button
-        type="button"
-        class="back"
-        title="Вернуться к типам"
-        aria-label="Вернуться к типам"
-        onclick={() => router.navigate('/stocks/types')}
-      >
-        <Icon name="arrow-left" size={16} />
-      </button>
-      <div class="head-text">
-        <h1>{isNew ? 'Новый тип номенклатуры' : 'Редактировать тип номенклатуры'}</h1>
-        <p class="sub">
-          {isNew
-            ? 'Задайте название и описание — код создастся автоматически.'
-            : 'Измените название, описание или доступность типа в карточке номенклатуры.'}
-        </p>
+  <PageToolbar
+    title={isNew ? 'Новый тип номенклатуры' : (type?.title ?? 'Тип номенклатуры')}
+    description={descriptionText}
+    actionsLabel="Действия типа номенклатуры"
+  >
+    {#snippet meta()}
+      <div class="item-meta">
+        <span>Тип номенклатуры</span>
+        <span class="status" class:off={!enabled}>{statusText}</span>
       </div>
-      {#if !isNew}
-        <div class="head-actions">
-          <button
-            type="button"
-            class="icon-btn danger"
-            title={deleteTitle}
-            aria-label="Удалить тип"
-            disabled={saving || deleting || (type?.positions_count ?? 0) > 0 || type?.is_last === true}
-            onclick={() => void removeType()}
-          >
-            {#if deleting}
-              <Spinner size={16} />
-            {:else}
-              <Icon name="trash" size={16} />
-            {/if}
-          </button>
-        </div>
-      {/if}
-    </div>
-  </div>
+    {/snippet}
+
+    {#snippet actions()}
+      <div class="item-menu">
+        <ToolbarMenu
+          label="Действия типа номенклатуры"
+          items={itemMenuItems}
+          triggerLabel="Действия"
+          triggerIcon="more"
+          menuAlign="end"
+        />
+      </div>
+    {/snippet}
+  </PageToolbar>
 
   {#if error}
     <div class="alert" role="alert">
@@ -298,11 +346,6 @@
         <div class="card">
           <div class="card-head">
             <h2>Состав типа</h2>
-            {#if items.length > 0}
-              <button type="button" class="link-btn" onclick={openItems}>
-                Все позиции типа →
-              </button>
-            {/if}
           </div>
 
           {#if itemsError}
@@ -400,93 +443,42 @@
     width: 100%;
   }
 
-  .hero {
-    padding: var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    box-shadow: var(--shadow-sm);
-  }
-
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .icon-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text-description);
-    cursor: pointer;
-    transition: color 0.12s ease, border-color 0.12s ease;
-  }
-
-  .icon-btn:hover:not(:disabled) {
-    border-color: var(--error-border);
-    color: var(--danger);
-  }
-
-  .icon-btn:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-
-  .back {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    flex: 0 0 auto;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    cursor: pointer;
-  }
-
-  .back:hover {
-    border-color: var(--primary-hover);
-    color: var(--primary-hover);
-  }
-
-  .head-text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  h1 {
-    margin: 0;
-    font-size: var(--font-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--text);
-  }
-
-  .sub {
-    margin: 0;
-    font-size: 14px;
-    color: var(--text-description);
-  }
-
-  .head-actions {
+  .item-meta {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    flex: 0 0 auto;
-    margin-left: auto;
+    color: var(--text-description);
+    font-size: 13px;
+  }
+
+  .status {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 7px;
+    border: 1px solid var(--success-border);
+    border-radius: 4px;
+    background: var(--success-bg);
+    color: var(--success-text);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .status.off {
+    border-color: var(--border);
+    background: var(--fill-tertiary);
+    color: var(--text-description);
+  }
+
+  .item-menu {
+    display: inline-flex;
+    min-width: 0;
+  }
+
+  @media (max-width: 480px) {
+    .item-menu :global(.trigger-label) {
+      display: none;
+    }
   }
 
   .alert,
@@ -597,20 +589,6 @@
     color: var(--muted);
     font-size: 12px;
     overflow-wrap: anywhere;
-  }
-
-  .link-btn {
-    padding: 0;
-    border: none;
-    background: none;
-    color: var(--primary);
-    font: inherit;
-    font-size: 13px;
-    cursor: pointer;
-  }
-
-  .link-btn:hover {
-    text-decoration: underline;
   }
 
   .form-error {
@@ -842,11 +820,6 @@
   @media (max-width: 720px) {
     .page {
       gap: var(--space-3);
-    }
-
-    .head-actions {
-      width: 100%;
-      margin-left: 0;
     }
 
     .actions {
