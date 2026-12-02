@@ -67,16 +67,22 @@ ssh crm7-server "cd /srv/projects/crm7-test && docker compose logs --tail=100 ph
 | Стенд | `CRM7_VERSION` в `.env` | Образ в контейнерах |
 | --- | --- | --- |
 | `crm7-k` | `1.8.17` | `crm7-app/web:1.8.17` (= `sha-372d6b3`) |
-| `crm7-test` | `sha-d7e6fe7` | `crm7-app/web:sha-d7e6fe7` |
+| `crm7-test` | `sha-961f5b0` | `crm7-app/web:sha-961f5b0` |
 | `crm7-demo` | `1.8.17` | `crm7-app/web:1.8.17` (те же digest) |
 
-`crm7-test` обновлён 02 декабря 2026: `build_images.py --skip-build --push --server root@172.30.173.240:22`
-и `release_crm7.py --env test --tag sha-d7e6fe7 --server root@172.30.173.240:22`
-(ветка `feature/stage-3.4.5-security-access-hardening`: единицы измерения/количество —
-снимки в заявках, цена по `PRICE_UNIT`, точность `DECIMAL(30,10)`, каталог `units`).
-При выкатке применены миграции `094–097`; health `{"status":"ok","database":"ok"}`.
+`crm7-test` обновлён 02 декабря 2026 до `sha-961f5b0`: `build_images.py --skip-build --push --server root@172.30.173.240:22 --tag sha-961f5b0`
+и `release_crm7.py --env test --tag sha-961f5b0 --server root@172.30.173.240:22`
+(ветка `feature/stage-3.4.5-security-access-hardening`: все пять волн миграции legacy-шапок
+на `PageToolbar` + одно `ToolbarMenu` — CLI-NEW, STAFF-NEW, STAFF-SUBST-NEW/EDIT, REQ-NEW,
+STK-GROUP-NEW/EDIT, STK-PRICE-TYPE-NEW/EDIT, WH-VIEW, PROFILE, USER-PROFILE, ABOUT;
+удалён глобальный CSS `.page-hero`, `.page-icon-btn` оставлен для LEGAL).
+Миграций к применению не было (`applied 98, pending 0`); health `{"status":"ok","database":"ok"}`.
+Проверено в собранном бандле контейнера `crm7-test-web`: правил `page-hero` — 0.
 Публичный вход `www.crm7.ru:21023` из локальной сети недоступен — собрать/выкатить
  можно через LAN-адрес `172.30.173.240` (alias `crm7-server`).
+
+Предыдущее обновление `sha-d7e6fe7` (единицы измерения/количество — снимки в заявках,
+цена по `PRICE_UNIT`, точность `DECIMAL(30,10)`, каталог `units`, миграции `094–097`).
 
 Миграция `093_client_type.sql` применена на тест-стенде (`applied 93, pending 1` → `applied 94, pending 0`),
 health `ok`/`database ok`.
