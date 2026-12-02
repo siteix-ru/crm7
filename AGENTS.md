@@ -21,7 +21,8 @@ CRM для заявок клиентов: склад с ценами и корз
    `www.crm7.ru` (root@178.155.15.42:21023).
 3. Локальный стенд: `run-dev.cmd` — API + Vite на свободных портах (на этой
    машине обычно API `:8090`, фронт `:5180`), БД `crm_local` (MariaDB, root/root),
-   учётки `admin`/`administrator`/`manager`/`manager2`/`client`, пароль `Secret123`.
+   учётки `admin`/`administrator`/`manager`/`manager2`/`client`; пароль берётся из
+   локального менеджера секретов и **не хранится в репозитории**.
 4. Секреты: `api/config/.env` (gitignored), PAT для проверок API —
    `~/.secrets/crm7/gh-token-runner.txt`.
 5. Перед коммитом: `cd frontend && npm run check && npm test && npm run build`,

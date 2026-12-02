@@ -8,6 +8,7 @@ const moduleSettings = readFileSync(
 );
 const admin = readFileSync(new URL('../../../views/Admin.svelte', import.meta.url), 'utf8');
 const settings = readFileSync(new URL('../../../views/settings/SettingsModules.svelte', import.meta.url), 'utf8');
+const shell = readFileSync(new URL('./SettingsShell.svelte', import.meta.url), 'utf8');
 
 describe('ModuleSettings', () => {
   it('renders a single module as parameter and access cards', () => {
@@ -60,8 +61,9 @@ describe('ModuleSettings', () => {
 });
 
 describe('Settings page header', () => {
-  it('uses PageToolbar for the settings/modules header', () => {
-    expect(settings).toContain('import PageToolbar from');
+  it('uses PageToolbar via SettingsShell for the settings/modules header', () => {
+    expect(shell).toContain('<PageToolbar');
+    expect(settings).toContain('import SettingsShell from');
     expect(settings).toContain('import ToolbarMenu from');
     expect(settings).toContain('<SettingsShell');
     expect(settings).toContain('<ToolbarMenu');

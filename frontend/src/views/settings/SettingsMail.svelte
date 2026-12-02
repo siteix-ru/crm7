@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount } from 'svelte';
   import { ApiError } from '../../lib/api/client';
   import {
     clearQueue,
@@ -26,10 +26,8 @@
   import { emailTypeLabel, queueStatusLabel } from '../../lib/labels';
   import { formatDateTime } from '../../lib/format';
   import SettingsShell from '../../lib/components/settings/SettingsShell.svelte';
-  import PageToolbar from '../../lib/components/layout/PageToolbar.svelte';
   import ToolbarMenu from '../../lib/components/layout/ToolbarMenu.svelte';
   import Button from '../../lib/components/ui/Button.svelte';
-  import Icon from '../../lib/components/ui/Icon.svelte';
   import Input from '../../lib/components/ui/Input.svelte';
   import Spinner from '../../lib/components/ui/Spinner.svelte';
 

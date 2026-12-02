@@ -1,7 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { auth } from '../../lib/stores/auth.svelte';
-  import { router } from '../../lib/router.svelte';
   import { settingsBadgeId } from '../../lib/dev/page-badges';
   import SettingsShell from '../../lib/components/settings/SettingsShell.svelte';
   import LegalDocumentsEditor from '../../lib/components/settings/LegalDocumentsEditor.svelte';
@@ -9,8 +7,6 @@
   const canManageSettings = $derived(auth.can('settings.manage'));
 
   const pageBadgeId = $derived(settingsBadgeId('docs'));
-
-  let editor = $state<LegalDocumentsEditor>();
 </script>
 
 <SettingsShell
@@ -25,7 +21,7 @@
         <p class="hint">Для редактирования документов требуется право <code>settings.manage</code>.</p>
       </div>
     {:else}
-      <LegalDocumentsEditor bind:this={editor} />
+      <LegalDocumentsEditor />
     {/if}
   {/snippet}
 </SettingsShell>

@@ -183,7 +183,7 @@ Smoke e2e (поднять локальный стенд, см. `AGENTS.md`). `ru
 ```powershell
 $env:CRM_BASE_URL='http://localhost:<порт Vite>'
 $env:CRM_API_URL='http://127.0.0.1:<порт API>/api/v2'
-$env:CRM_PASSWORD='Secret123'
+$env:CRM_PASSWORD='<локальный пароль из менеджера секретов>'
 $env:CRM_BROWSER_CHANNEL='chrome'
 $env:CRM_E2E_SMOKE='1'
 npm run e2e

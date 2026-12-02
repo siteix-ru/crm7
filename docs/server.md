@@ -70,6 +70,12 @@ ssh crm7-server "cd /srv/projects/crm7-test && docker compose logs --tail=100 ph
 | `crm7-test` | `sha-f7448fb` | `ghcr.io/siteix-ru/crm7-app:sha-f7448fb`, `ghcr.io/siteix-ru/crm7-web:sha-f7448fb` |
 | `crm7-demo` | `1.8.17` | `crm7-app/web:1.8.17` (те же digest) |
 
+Версия в таблице — это `CRM7_VERSION` в `.env` стенда, а не HEAD репозитория.
+Коммиты, меняющие только `docs/` и тесты, выкатки не требуют: после `sha-f7448fb`
+такими были `1d7f2ab` и `37b23ee`. Решение о новом релизе принимайте по
+`git diff --name-only <версия_стенда>..HEAD` — если изменения есть в `api/` или `frontend/src/`,
+нужен новый тег; если только в `docs/` и `*.test.ts` — можно оставить текущий.
+
 `crm7-test` обновлён 03 декабря 2026 до `sha-f7448fb`:
 `build_images.py --skip-build --push --server root@172.30.173.240:22 --tag sha-f7448fb`
 и `release_crm7.py --env test --tag sha-f7448fb --server root@172.30.173.240:22`

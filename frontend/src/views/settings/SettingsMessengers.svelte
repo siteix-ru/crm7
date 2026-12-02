@@ -11,7 +11,6 @@
     type MessengerCheckResult
   } from '../../lib/api/messengers';
   import { auth } from '../../lib/stores/auth.svelte';
-  import { router } from '../../lib/router.svelte';
   import { settingsBadgeId } from '../../lib/dev/page-badges';
   import { formatDateTime } from '../../lib/format';
   import SettingsShell from '../../lib/components/settings/SettingsShell.svelte';

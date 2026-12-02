@@ -3,7 +3,6 @@
   import { ApiError } from '../../lib/api/client';
   import { applyUpdate, checkUpdates, getUpdateStatus, type UpdateCheck, type UpdateState, type UpdateStatus } from '../../lib/api/updates';
   import { auth } from '../../lib/stores/auth.svelte';
-  import { router } from '../../lib/router.svelte';
   import { settingsBadgeId } from '../../lib/dev/page-badges';
   import { APP_VERSION } from '../../lib/about';
   import SettingsShell from '../../lib/components/settings/SettingsShell.svelte';

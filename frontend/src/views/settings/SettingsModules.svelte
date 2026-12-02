@@ -1,16 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ApiError } from '../../lib/api/client';
-  import { listModules, saveModules, type ModuleItem, type ModuleRole } from '../../lib/api/admin';
+  import { listModules, type ModuleItem, type ModuleRole } from '../../lib/api/admin';
   import { appSettings } from '../../lib/stores/app-settings.svelte';
   import { auth } from '../../lib/stores/auth.svelte';
   import { router } from '../../lib/router.svelte';
   import { settingsBadgeId } from '../../lib/dev/page-badges';
   import SettingsShell from '../../lib/components/settings/SettingsShell.svelte';
-  import PageToolbar from '../../lib/components/layout/PageToolbar.svelte';
   import ToolbarMenu from '../../lib/components/layout/ToolbarMenu.svelte';
-  import Button from '../../lib/components/ui/Button.svelte';
-  import Icon from '../../lib/components/ui/Icon.svelte';
   import Spinner from '../../lib/components/ui/Spinner.svelte';
   import ModuleSettings from '../../lib/components/settings/ModuleSettings.svelte';
 
