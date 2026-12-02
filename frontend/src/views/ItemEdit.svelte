@@ -36,7 +36,8 @@
   } from '../lib/api/types';
   import Button from '../lib/components/ui/Button.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
-  import { tablist } from '../lib/a11y/tablist';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import { compressImage } from '../lib/images/compress';
   import Input from '../lib/components/ui/Input.svelte';
   import Modal from '../lib/components/ui/Modal.svelte';
@@ -63,6 +64,18 @@
     url: string | null;
     serverId: number | null;
     pendingIndex: number | null;
+  }
+
+  interface ItemMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    radio?: boolean;
+    checked?: boolean;
+    separator?: boolean;
+    disabled?: boolean;
+    title?: string;
+    onclick: () => void;
   }
 
   type TabId = 'main' | 'levels' | 'prices' | 'composition';
@@ -141,6 +154,12 @@
   let pickerError = $state('');
 
   const TYPE_TITLES: Record<string, string> = { product: 'Товар', service: 'Услуга', set: 'Набор' };
+  const TAB_ICONS: Record<TabId, string> = {
+    main: 'overview',
+    levels: 'stocks',
+    prices: 'price',
+    composition: 'group'
+  };
 
   const isSet = $derived(itemType === 'set');
 
@@ -371,6 +390,58 @@
         ? 'Номенклатура использовалась в заявках — удалить нельзя, доступна деактивация.'
         : ''
   );
+
+  const itemMenuItems = $derived.by((): ItemMenuItem[] => {
+    const noop = (): void => {};
+    const items: ItemMenuItem[] = [
+      { id: 'back', label: 'Назад к списку', icon: 'arrow-left', onclick: goBack },
+      { id: 'sep-nav', label: '', separator: true, onclick: noop }
+    ];
+
+    for (const item of tabs) {
+      items.push({
+        id: `tab-${item.id}`,
+        label: item.label,
+        icon: TAB_ICONS[item.id],
+        radio: true,
+        checked: tab === item.id,
+        onclick: () => selectTab(item.id)
+      });
+    }
+
+    if (!isNew && (canDeactivate || canDelete)) {
+      items.push({ id: 'sep-actions', label: '', separator: true, onclick: noop });
+    }
+
+    if (!isNew && canDeactivate) {
+      const label = active ? 'Деактивировать' : 'Активировать';
+      items.push({
+        id: 'toggle-active',
+        label,
+        icon: active ? 'close-circle' : 'check-circle',
+        title: deactivateBlockReason || label,
+        disabled: statusBusy || deactivateBlocked !== null,
+        onclick: () => void toggleActive()
+      });
+    }
+
+    if (!isNew && canDelete) {
+      items.push({
+        id: 'delete',
+        label: 'Удалить',
+        icon: 'trash',
+        title: deleteBlockReason || 'Удалить',
+        disabled: statusBusy || deleteBlocked !== null,
+        onclick: () => void deleteItem()
+      });
+    }
+
+    return items;
+  });
+
+  const currentTabItem = $derived(itemMenuItems.find((item) => item.radio === true && item.checked === true));
+  const currentTabLabel = $derived(currentTabItem?.label ?? 'Основное');
+  const currentTabIcon = $derived(currentTabItem?.icon ?? 'overview');
 
   onMount(() => {
     void load();
@@ -842,82 +913,31 @@
 </script>
 
 <section class="page">
-  <div class="hero page-hero">
-    <div class="head">
-      <button
-        type="button"
-        class="back"
-        title="Назад"
-        aria-label="Назад"
-        onclick={goBack}
-      >
-        <Icon name="arrow-left" size={16} />
-      </button>
-      <div class="head-text">
-        <h1>
-          {isNew ? 'Новая номенклатура' : name || 'Редактирование номенклатуры'}
-          {#if !isNew && !active}
-            <span class="status off">деактивирована</span>
-          {/if}
-        </h1>
+  <PageToolbar
+    title={isNew ? 'Новая номенклатура' : name || 'Редактирование номенклатуры'}
+    actionsLabel="Разделы и действия номенклатуры"
+  >
+    {#snippet meta()}
+      <div class="item-meta">
+        <span>Номенклатура</span>
+        {#if !isNew && !active}
+          <span class="status off">деактивирована</span>
+        {/if}
       </div>
+    {/snippet}
 
-      {#if !isNew && (canDeactivate || canDelete)}
-        <div class="head-actions">
-          {#if canDeactivate}
-            <button
-              type="button"
-              class="icon-btn"
-              title={active ? deactivateBlockReason || 'Деактивировать' : 'Активировать'}
-              aria-label={active ? 'Деактивировать' : 'Активировать'}
-              disabled={statusBusy || deactivateBlocked !== null}
-              onclick={() => void toggleActive()}
-            >
-              {#if statusBusy}
-                <Spinner size={16} />
-              {:else}
-                <Icon name={active ? 'close-circle' : 'check-circle'} size={16} />
-              {/if}
-            </button>
-          {/if}
-          {#if canDelete}
-            <button
-              type="button"
-              class="icon-btn danger"
-              title={deleteBlockReason || 'Удалить'}
-              aria-label="Удалить"
-              disabled={statusBusy || deleteBlocked !== null}
-              onclick={() => void deleteItem()}
-            >
-              {#if statusBusy}
-                <Spinner size={16} />
-              {:else}
-                <Icon name="trash" size={16} />
-              {/if}
-            </button>
-          {/if}
-        </div>
-      {/if}
-    </div>
-
-    <div class="header-tabs" role="tablist" use:tablist aria-label="Разделы номенклатуры">
-      {#each tabs as item (item.id)}
-        <button
-          type="button"
-          role="tab"
-          id={`item-tab-${item.id}`}
-          class="tab"
-          class:active={tab === item.id}
-          aria-selected={tab === item.id}
-          aria-controls={`item-panel-${item.id}`}
-          tabindex={tab === item.id ? 0 : -1}
-          onclick={() => selectTab(item.id)}
-        >
-          {item.label}
-        </button>
-      {/each}
-    </div>
-  </div>
+    {#snippet actions()}
+      <div class="item-menu">
+        <ToolbarMenu
+          label="Разделы и действия номенклатуры"
+          items={itemMenuItems}
+          triggerLabel={currentTabLabel}
+          triggerIcon={currentTabIcon}
+          menuAlign="end"
+        />
+      </div>
+    {/snippet}
+  </PageToolbar>
 
   {#if error}
     <div class="alert" role="alert">
@@ -1031,7 +1051,7 @@
         {/if}
 
         {#if tab === 'main'}
-        <div class="form" role="tabpanel" id="item-panel-main" aria-labelledby="item-tab-main">
+        <div class="form" id="item-panel-main">
           {#if itemTypes.length > 0}
             <Select label="Тип номенклатуры" bind:value={itemType} disabled={!canEdit}>
               {#if itemType && !itemTypes.some((type) => type.code === itemType)}
@@ -1113,7 +1133,7 @@
 
         </div>
         {:else if tab === 'levels'}
-          <div class="levels" role="tabpanel" id="item-panel-levels" aria-labelledby="item-tab-levels">
+          <div class="levels" id="item-panel-levels">
             <div class="levels-total">
               <span class="label">Общий остаток</span>
               <span class="total-value">{stockQuantityText(totalQuantity, unit)}</span>
@@ -1155,7 +1175,7 @@
             {/each}
           </div>
         {:else if tab === 'prices'}
-          <div class="price-table" role="tabpanel" id="item-panel-prices" aria-labelledby="item-tab-prices">
+          <div class="price-table" id="item-panel-prices">
             <p class="hint">
               Цены по складам. Для склада доступны только отмеченные в его настройках типы цен;
               для остальных — прочерк.
@@ -1208,7 +1228,7 @@
             </div>
           </div>
         {:else}
-          <div class="levels" role="tabpanel" id="item-panel-composition" aria-labelledby="item-tab-composition">
+          <div class="levels" id="item-panel-composition">
             {#if composition.length === 0}
               <div class="empty">Состав пуст — добавьте номенклатуру</div>
             {:else}
@@ -1359,98 +1379,17 @@
     gap: var(--space-4);
   }
 
-  .hero {
-    padding: var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    box-shadow: var(--shadow-sm);
-  }
-
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .icon-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text-description);
-    cursor: pointer;
-    transition: color 0.12s ease, border-color 0.12s ease;
-  }
-
-  .icon-btn:hover:not(:disabled) {
-    border-color: var(--primary-hover);
-    color: var(--primary-hover);
-  }
-
-  .icon-btn.danger:hover:not(:disabled) {
-    border-color: var(--error-border);
-    color: var(--danger);
-  }
-
-  .icon-btn:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-
-  .back {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    cursor: pointer;
-    flex: 0 0 auto;
-  }
-
-  .back:hover {
-    border-color: var(--primary-hover);
-    color: var(--primary-hover);
-  }
-
-  .head-text {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    min-width: 0;
-  }
-
-  .head-actions {
+  .item-meta {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    flex: 0 0 auto;
-    margin-left: auto;
-  }
-
-  @media (max-width: 720px) {
-    .head-actions {
-      width: 100%;
-      margin-left: 0;
-      padding-left: calc(32px + var(--space-3));
-    }
+    color: var(--text-description);
+    font-size: 13px;
   }
 
   .status {
-    display: inline-block;
-    vertical-align: middle;
-    margin-left: var(--space-2);
+    display: inline-flex;
+    align-items: center;
     padding: 0 7px;
     border-radius: 4px;
     font-size: 12px;
@@ -1464,13 +1403,15 @@
     color: var(--danger);
   }
 
-  h1 {
-    margin: 0;
-    font-size: var(--font-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--text);
-    overflow-wrap: anywhere;
+  .item-menu {
+    display: inline-flex;
+    min-width: 0;
+  }
+
+  @media (max-width: 480px) {
+    .item-menu :global(.trigger-label) {
+      display: none;
+    }
   }
 
   .layout {
@@ -2125,44 +2066,6 @@
     background: rgba(0, 0, 0, 0.55);
     color: #fff;
     font-size: 12px;
-  }
-
-  .header-tabs {
-    display: inline-flex;
-    max-width: 100%;
-    margin-top: var(--space-3);
-    gap: var(--space-1);
-    padding: var(--space-1);
-    border-radius: var(--radius-md);
-    background: var(--fill-tertiary);
-    overflow-x: auto;
-    scrollbar-width: thin;
-  }
-
-  .tab {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: var(--space-2) var(--space-3);
-    border: none;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--text-description);
-    font-size: var(--font-sm);
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-
-  .tab:hover {
-    background: var(--fill-hover);
-    color: var(--text);
-  }
-
-  .tab.active {
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: var(--shadow-sm);
   }
 
   .form {

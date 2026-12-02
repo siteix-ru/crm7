@@ -1,6 +1,6 @@
 # План: переделка шапки STK-ITEM-EDIT (меню по образцу STK-LIST / CLI-CARD)
 
-Дата: 2026-12-02. Статус: **план, реализация не начата**.
+Дата: 2026-12-02. Статус: **реализовано**.
 Файл: `frontend/src/views/ItemEdit.svelte`. Эталон: `PageToolbar` + `ToolbarMenu` в
 `Stocks.svelte` (STK-LIST), `ClientCard.svelte` (CLI-CARD), `RequestCard.svelte` (REQ-CARD).
 Контракт эталона: `docs/reference-requests.md` §7, `docs/ui.md` «Карточка клиента».

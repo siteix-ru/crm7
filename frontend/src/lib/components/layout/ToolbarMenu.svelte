@@ -14,6 +14,7 @@
     radio?: boolean;
     disabled?: boolean;
     separator?: boolean;
+    title?: string;
     dialog?: boolean;
     count?: number;
     onclick: () => void;
@@ -311,6 +312,7 @@
               aria-checked={item.checked === true}
               aria-haspopup={item.dialog ? 'dialog' : undefined}
               aria-label={item.count ? `${item.label}, ${item.count}` : undefined}
+              title={item.title}
               disabled={item.disabled}
               onclick={() => run(item)}
             >
@@ -329,6 +331,7 @@
                 : item.dialog
                   ? item.label
                   : undefined}
+              title={item.title}
               disabled={item.disabled}
               onclick={() => run(item)}
             >
@@ -348,6 +351,7 @@
                   ? item.label
                   : undefined}
               aria-haspopup={item.dialog ? 'dialog' : undefined}
+              title={item.title}
               disabled={item.disabled}
               onclick={() => run(item)}
             >
