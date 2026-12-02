@@ -5,7 +5,11 @@ import toolbar from './PageToolbar.svelte?raw';
 import menu from './ToolbarMenu.svelte?raw';
 
 function view(name: string): string {
-  return readFileSync(new URL(`../../../views/${name}`, import.meta.url), 'utf8');
+  try {
+    return readFileSync(new URL(`../../../views/${name}`, import.meta.url), 'utf8');
+  } catch {
+    return readFileSync(new URL(`../../../views/settings/${name}`, import.meta.url), 'utf8');
+  }
 }
 
 function ui(name: string): string {
@@ -76,10 +80,16 @@ describe('PageToolbar', () => {
       'Profile.svelte',
       'ManagerProfile.svelte',
       'About.svelte',
-      'Settings.svelte'
+      'SettingsModules.svelte',
+      'SettingsMail.svelte',
+      'SettingsMessengers.svelte',
+      'SettingsDocs.svelte',
+      'SettingsDatabase.svelte',
+      'SettingsUpdates.svelte'
     ]) {
       const source = view(name);
-      expect(source).toContain('<PageToolbar');
+      const hasPageToolbar = source.includes('import PageToolbar') || source.includes('import SettingsShell');
+      expect(hasPageToolbar).toBe(true);
       expect(source).not.toContain('<div class="page-hero"');
       expect(source).not.toContain('<div class="page-head"');
     }

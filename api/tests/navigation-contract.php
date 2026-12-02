@@ -122,9 +122,49 @@ foreach ([90, 50, 10, 5, 1] as $level) {
 }
 
 check(in_array('stock-lots', $matrix[90], true), 'tech admin sees lots when module enabled', $failures);
-check(in_array('settings', $matrix[50], true) && in_array('admin-audit', $matrix[50], true), 'admin sees settings and audit', $failures);
+
+// Разделы настроек — самостоятельные пункты группы «Система», а не один «Настройки».
+$systemIds = static function (array $nodes): array {
+    return array_values(array_map(
+        static fn (array $node): string => (string) $node['id'],
+        array_values(array_filter($nodes, static fn (array $node): bool => (string) $node['group'] === 'system'))
+    ));
+};
+$adminSystem = $systemIds($registry->visible($fixtures['grants'][50] ?? [], $allEnabled));
+check(
+    $adminSystem === [
+        'settings-mail',
+        'settings-messengers',
+        'settings-docs',
+        'admin-audit',
+        'about',
+        'notifications',
+    ],
+    'admin system group lists settings sections before audit',
+    $failures
+);
+check(!in_array('settings', $adminSystem, true), 'legacy settings node is gone', $failures);
+check(
+    in_array('settings-mail', $matrix[50], true) && in_array('admin-audit', $matrix[50], true),
+    'admin sees settings sections and audit',
+    $failures
+);
+check(
+    in_array('settings-modules', $matrix[90], true)
+    && in_array('settings-database', $matrix[90], true)
+    && in_array('settings-updates', $matrix[90], true),
+    'tech admin sees admin-only settings sections',
+    $failures
+);
+check(
+    !in_array('settings-modules', $matrix[10], true)
+    && !in_array('settings-database', $matrix[10], true)
+    && !in_array('settings-updates', $matrix[10], true),
+    'manager has no admin-only settings sections',
+    $failures
+);
 check(in_array('my-reports', $matrix[10], true) && !in_array('reports', $matrix[10], true), 'manager sees own reports only', $failures);
-check(!in_array('settings', $matrix[10], true) && !in_array('admin-audit', $matrix[10], true), 'manager has no system nav', $failures);
+check(!in_array('settings-mail', $matrix[10], true) && !in_array('admin-audit', $matrix[10], true), 'manager has no system nav', $failures);
 check(in_array('requests', $matrix[5], true) && !in_array('clients', $matrix[5], true), 'client sees requests but not clients', $failures);
 check(!in_array('stock-lots', $matrix[5], true), 'client does not see lots', $failures);
 

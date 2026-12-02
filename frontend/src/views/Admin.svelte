@@ -8,7 +8,6 @@
     type ModuleItem,
     type ModuleRole,
   } from '../lib/api/admin';
-  import { listLegalDocuments, saveLegalDocument, type LegalDocument } from '../lib/api/legal';
   import { auth } from '../lib/stores/auth.svelte';
   import { appSettings } from '../lib/stores/app-settings.svelte';
   import { router } from '../lib/router.svelte';
@@ -17,6 +16,7 @@
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
   import ModuleSettings from '../lib/components/settings/ModuleSettings.svelte';
+  import LegalDocumentsEditor from '../lib/components/settings/LegalDocumentsEditor.svelte';
 
   type AdminSection = 'modules' | 'docs';
 
@@ -45,18 +45,10 @@
     }
   });
 
-
-  let docs = $state<LegalDocument[]>([]);  let docCode = $state('');
-  let docTitle = $state('');
-  let docBody = $state('');
-  let docBusy = $state(false);
-  let docNotice = $state('');
-
   let error = $state('');
   let docsError = $state('');
 
   const modulesSequence = new Sequence();
-  const docsSequence = new Sequence();
 
   let modules = $state<ModuleItem[]>([]);
   let moduleRoles = $state<ModuleRole[]>([]);
@@ -112,63 +104,12 @@
     }
   });
 
-
-  function selectDoc(document: LegalDocument): void {
-    docCode = document.code;
-    docTitle = document.title;
-    docBody = document.body;
-    docNotice = '';
-  }
-
-  const docPlaceholders = $derived([...new Set(docBody.match(/\[[^\]]+\]/g) ?? [])]);
-
-  async function saveDoc(): Promise<void> {
-    docBusy = true;
-    docNotice = '';
-    error = '';
-
-    try {
-      const result = await saveLegalDocument(docCode, docTitle, docBody);
-      docs = result.items;
-      docNotice = 'Документ сохранён';
-    } catch (cause) {
-      error = cause instanceof ApiError ? cause.message : 'Не удалось сохранить документ';
-    } finally {
-      docBusy = false;
-    }
-  }
-
   async function openTab(next: 'modules' | 'docs'): Promise<void> {
     tab = next;
 
     if (next === 'modules' && modules.length === 0) {
       await loadModules();
     }
-
-    if (next === 'docs' && docs.length === 0) {
-      const token = docsSequence.next();
-
-      docsError = '';
-
-      try {
-        const result = await listLegalDocuments();
-
-        if (!docsSequence.isCurrent(token)) {
-          return;
-        }
-
-        docs = result.items;
-
-        if (docs.length > 0) {
-          selectDoc(docs[0]);
-        }
-      } catch {
-        if (docsSequence.isCurrent(token)) {
-          docsError = 'Не удалось загрузить документы';
-        }
-      }
-    }
-
   }
 
   async function loadModules(): Promise<void> {
@@ -262,41 +203,7 @@
 
 
   {#if tab === 'docs'}
-    <div class="docs">
-      <div class="doc-tabs tab-scroll">
-        {#each docs as document (document.code)}
-          <button
-            type="button"
-            class:active={document.code === docCode}
-            onclick={() => selectDoc(document)}
-          >
-            {document.title}
-          </button>
-        {/each}
-      </div>
-
-      {#if docCode}
-        <div class="card form">
-          <label><span>Заголовок</span><input bind:value={docTitle} /></label>
-          <label>
-            <span>Текст документа (редактируется администратором)</span>
-            <textarea bind:value={docBody} rows="18"></textarea>
-          </label>
-          {#if docPlaceholders.length > 0}
-            <div class="alert">
-              В документе остались незаполненные реквизиты:
-              {docPlaceholders.join(', ')}. Замените их данными оператора — для 152-ФЗ политика
-              должна содержать наименование, адрес и контакты.
-            </div>
-          {/if}
-          {#if docNotice}<div class="notice">{docNotice}</div>{/if}
-          <div class="actions">
-            <Button loading={docBusy} onclick={() => void saveDoc()}>Сохранить</Button>
-            <Button variant="ghost" onclick={() => router.navigate(`/legal/${docCode}`)}>Открыть страницу</Button>
-          </div>
-        </div>
-      {/if}
-    </div>
+    <LegalDocumentsEditor />
   {/if}
 
 </svelte:element>

@@ -7,7 +7,7 @@ const moduleSettings = readFileSync(
   'utf8'
 );
 const admin = readFileSync(new URL('../../../views/Admin.svelte', import.meta.url), 'utf8');
-const settings = readFileSync(new URL('../../../views/Settings.svelte', import.meta.url), 'utf8');
+const settings = readFileSync(new URL('../../../views/settings/SettingsModules.svelte', import.meta.url), 'utf8');
 
 describe('ModuleSettings', () => {
   it('renders a single module as parameter and access cards', () => {
@@ -63,7 +63,7 @@ describe('Settings page header', () => {
   it('uses PageToolbar for the settings/modules header', () => {
     expect(settings).toContain('import PageToolbar from');
     expect(settings).toContain('import ToolbarMenu from');
-    expect(settings).toContain('<PageToolbar');
+    expect(settings).toContain('<SettingsShell');
     expect(settings).toContain('<ToolbarMenu');
     expect(settings).toContain('label="Выбор модуля"');
   });
@@ -81,6 +81,6 @@ describe('Settings page header', () => {
     expect(settings).not.toContain('mailExpanded');
     expect(settings).not.toContain('settings-nav-children');
     expect(settings).not.toContain('aria-expanded');
-    expect(settings).toContain('href={`#/settings/${item.code}`}');
+    expect(settings).toContain('router.navigate(`/settings/modules/');
   });
 });

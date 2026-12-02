@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 const appCss = readFileSync(new URL('../../../app.css', import.meta.url), 'utf8');
 import button from './Button.svelte?raw';
 import pager from './Pager.svelte?raw';
-import settings from '../../../views/Settings.svelte?raw';
+import settings from '../../../views/settings/SettingsModules.svelte?raw';
 import notifications from '../../../views/Notifications.svelte?raw';
 import chat from '../../../views/Chat.svelte?raw';
 
@@ -24,8 +24,8 @@ describe('design system consistency', () => {
     expect(pager).toMatch(/\.page-btn\.active\s*\{[^}]*background:\s*var\(--primary-bg\)/s);
   });
 
-  it('keeps the settings sidebar short on phones', () => {
-    expect(settings).toMatch(/@media \(max-width: 720px\)\s*\{\s*\.settings-sidebar\s*\{[^}]*max-height:\s*168px/s);
+  it('не использует старый сайдбар настроек', () => {
+    expect(settings).not.toContain('.settings-sidebar');
   });
 
   it('prevents notification text from stretching cards', () => {

@@ -55,7 +55,16 @@ export const pageBadges: Record<string, PageBadge> = {
   '/admin/audit': { id: 'AUDIT-LOG', task: '' },
   '/organization': { id: 'ORG-SETTINGS', task: '' },
   '/profile': { id: 'PROFILE', task: '' },
-  '/about': { id: 'ABOUT', task: '' }
+  '/about': { id: 'ABOUT', task: '' },
+  '/settings': { id: 'SETTINGS-INDEX', task: '' },
+  '/settings/modules': { id: 'SETTINGS-MODULES', task: '' },
+  '/settings/modules/:code': { id: 'SETTINGS-MODULES-DETAIL', task: '' },
+  '/settings/mail': { id: 'SETTINGS-MAIL', task: '' },
+  '/settings/mail/:tab': { id: 'SETTINGS-MAIL-DETAIL', task: '' },
+  '/settings/messengers': { id: 'SETTINGS-MESSENGERS', task: '' },
+  '/settings/docs': { id: 'SETTINGS-DOCS', task: '' },
+  '/settings/database': { id: 'SETTINGS-DATABASE', task: '' },
+  '/settings/updates': { id: 'SETTINGS-UPDATES', task: '' }
 };
 
 function resolve(route: string, badge: PageBadge): ResolvedPageBadge | null {
