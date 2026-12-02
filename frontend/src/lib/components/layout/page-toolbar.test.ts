@@ -75,7 +75,8 @@ describe('PageToolbar', () => {
       'WarehouseView.svelte',
       'Profile.svelte',
       'ManagerProfile.svelte',
-      'About.svelte'
+      'About.svelte',
+      'Settings.svelte'
     ]) {
       const source = view(name);
       expect(source).toContain('<PageToolbar');

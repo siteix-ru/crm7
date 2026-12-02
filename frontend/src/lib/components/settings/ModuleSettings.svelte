@@ -10,12 +10,10 @@
     roles: ModuleRole[];
     canManage: boolean;
     demo: boolean;
-    /** Модуль «Склады» включён всегда — переключатель заблокирован. */
-    onenabledchange: (enabled: boolean) => void;
     onsaved: (modules: ModuleItem[]) => void;
   }
 
-  let { module, roles, canManage, demo, onenabledchange, onsaved }: Props = $props();
+  let { module, roles, canManage, demo, onsaved }: Props = $props();
 
   // Черновик копируется из входящего модуля при смене модуля или после сохранения.
   // Начальные значения берём через функции, чтобы не захватывать проп напрямую.

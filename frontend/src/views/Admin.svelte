@@ -199,15 +199,6 @@
     }
   }
 
-  function onModuleEnabledChange(code: string, enabled: boolean): void {
-    modules = modules.map((module) =>
-      module.code === code ? { ...module, enabled } : module
-    );
-    modulesBaseline = JSON.stringify(modules);
-    
-    onmoduleschange?.(modules);
-  }
-
   function onModuleSaved(next: ModuleItem[]): void {
     // Приходит полный список модулей после POST /admin/modules.
     modules = next;
@@ -252,7 +243,6 @@
             roles={moduleRoles}
             canManage={canManageRoles}
             demo={appSettings.demoMode}
-            onenabledchange={(enabled) => onModuleEnabledChange(module.code, enabled)}
             onsaved={(next) => onModuleSaved(next)}
           />
         {/each}

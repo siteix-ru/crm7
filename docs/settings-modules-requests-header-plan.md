@@ -1,5 +1,14 @@
 # План переделки страницы SETTINGS-MODULES-REQUESTS
 
+## Исполнение (завершено 2026-12-02)
+
+- `frontend/src/lib/components/settings/ModuleSettings.svelte` — выделен компонент карточки модуля.
+- `frontend/src/views/Admin.svelte` — использует `<ModuleSettings />`, удалены inline-карточки и legacy-стили.
+- `frontend/src/views/Settings.svelte` — `PageToolbar` + `ToolbarMenu` выбора модуля, статус модуля и тоггл в `meta`, сайдбар упрощён (нет сворачивающихся подменю).
+- Добавлен `frontend/src/lib/components/settings/ModuleSettings.test.ts`, обновлён `page-toolbar.test.ts`.
+- `npm run check` 0 ошибок, `npm run build` OK, `npx vitest run` 313/313.
+- Деплой на test-стенд: `sha-6901304`, health OK.
+
 ## Текущее состояние
 
 Страница `/settings/modules/requests` (и все остальные модули) рендерится через:
