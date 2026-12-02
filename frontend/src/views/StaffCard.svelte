@@ -30,7 +30,8 @@
   import Button from '../lib/components/ui/Button.svelte';
   import HelpTip from '../lib/components/ui/HelpTip.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
-  import { tablist } from '../lib/a11y/tablist';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import Input from '../lib/components/ui/Input.svelte';
   import Modal from '../lib/components/ui/Modal.svelte';
   import Select from '../lib/components/ui/Select.svelte';
@@ -38,6 +39,17 @@
 
   interface Props {
     id: number;
+  }
+
+  interface StaffMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    radio?: boolean;
+    checked?: boolean;
+    disabled?: boolean;
+    separator?: boolean;
+    onclick: () => void;
   }
 
   let { id }: Props = $props();
@@ -162,6 +174,40 @@
           ? 'Заблокировать сотрудника'
           : 'Разблокировать сотрудника'
   );
+
+  const staffMenuItems = $derived.by((): StaffMenuItem[] => {
+    const noop = (): void => {};
+    const items: StaffMenuItem[] = [
+      {
+        id: 'back',
+        label: 'Назад к списку',
+        icon: 'arrow-left',
+        onclick: () => router.navigate(backHref)
+      },
+      { id: 'sep-nav', label: '', separator: true, onclick: noop },
+      {
+        id: 'section-profile',
+        label: 'Профиль',
+        icon: 'staff',
+        radio: true,
+        checked: tab === 'profile',
+        onclick: () => (tab = 'profile')
+      }
+    ];
+
+    if (canChat) {
+      items.push({ id: 'sep-actions', label: '', separator: true, onclick: noop });
+      items.push({
+        id: 'chat',
+        label: 'Написать в чат',
+        icon: 'chat',
+        disabled: chatBusy,
+        onclick: () => void openChat()
+      });
+    }
+
+    return items;
+  });
 
   function eventTone(event: string): '' | 'success' | 'danger' | 'warning' {
     if (event === 'unblocked' || event === 'converted_to_staff') {
@@ -482,60 +528,36 @@
 </script>
 
 <section class="page">
-  <div class="hero">
-    <a class="back" href={`#${backHref}`} title="К списку сотрудников" aria-label="К списку сотрудников">
-      <Icon name="arrow-left" size={16} />
-    </a>
+  <PageToolbar
+    title={staff?.name ?? 'Сотрудник'}
+    description={staff ? staffLevelTitle(staff.level) : ''}
+    actionsLabel="Разделы и действия сотрудника"
+  >
+    {#snippet leading()}
+      <span class="avatar">{staff ? initials(staff.name) : ''}</span>
+    {/snippet}
 
-    {#if staff}
-      <span class="avatar">{initials(staff.name)}</span>
-      <div class="identity">
-        <h1>{staff.name}</h1>
-        <span class="role">{staffLevelTitle(staff.level)}</span>
-      </div>
-    {:else}
-      <h1>Сотрудник</h1>
-    {/if}
-
-    <div class="head-right">
-      {#if staff}
-        <span class="state" class:on={staff.active}>{staffStateTitle(staff.active)}</span>
-      {/if}
-      <div class="head-actions">
-        <div class="bookmarks" role="tablist" use:tablist aria-label="Разделы сотрудника">
-          <button
-            type="button"
-            class="bookmark"
-            class:active={tab === 'profile'}
-            role="tab"
-            aria-selected={tab === 'profile'}
-            title="Профиль"
-            aria-label="Профиль"
-            onclick={() => (tab = 'profile')}
-          >
-            <Icon name="staff" size={18} />
-          </button>
-        </div>
-
-        {#if canChat}
-          <button
-            type="button"
-            class="bookmark"
-            title="Написать в чат"
-            aria-label="Написать в чат"
-            disabled={chatBusy}
-            onclick={() => void openChat()}
-          >
-            {#if chatBusy}
-              <Spinner size={16} />
-            {:else}
-              <Icon name="chat" size={18} />
-            {/if}
-          </button>
+    {#snippet meta()}
+      <div class="staff-meta">
+        <span>Сотрудник</span>
+        {#if staff}
+          <span class="state" class:on={staff.active}>{staffStateTitle(staff.active)}</span>
         {/if}
       </div>
-    </div>
-  </div>
+    {/snippet}
+
+    {#snippet actions()}
+      <div class="staff-menu">
+        <ToolbarMenu
+          label="Разделы и действия сотрудника"
+          items={staffMenuItems}
+          triggerLabel="Профиль"
+          triggerIcon="staff"
+          menuAlign="end"
+        />
+      </div>
+    {/snippet}
+  </PageToolbar>
 
   {#if actionError}
     <div class="alert" role="alert">
@@ -965,38 +987,6 @@
     gap: var(--space-4);
   }
 
-  .hero {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-    padding: var(--space-4);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-sm);
-  }
-
-  .back {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 auto;
-    width: 32px;
-    height: 32px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--muted);
-    text-decoration: none;
-    transition: color 0.12s ease, border-color 0.12s ease;
-  }
-
-  .back:hover {
-    border-color: var(--primary-hover);
-    color: var(--primary-hover);
-  }
-
   .avatar {
     display: inline-flex;
     align-items: center;
@@ -1011,31 +1001,23 @@
     font-weight: 600;
   }
 
-  .identity {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  h1 {
-    margin: 0;
-    font-size: var(--font-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    overflow-wrap: anywhere;
-  }
-
-  .role {
-    display: block;
-    margin-top: 2px;
-    color: var(--muted);
+  .staff-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-description);
     font-size: 13px;
   }
 
-  .head-right {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    margin-left: auto;
+  .staff-menu {
+    display: inline-flex;
+    min-width: 0;
+  }
+
+  @media (max-width: 480px) {
+    .staff-menu :global(.trigger-label) {
+      display: none;
+    }
   }
 
   .state {
@@ -1046,44 +1028,6 @@
 
   .state.on {
     color: var(--success-text);
-  }
-
-  .head-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
-
-  .bookmarks {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
-
-  .bookmark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--muted);
-    cursor: pointer;
-    transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
-  }
-
-  .bookmark:hover {
-    color: var(--primary);
-    background: var(--bg);
-  }
-
-  .bookmark.active {
-    border-color: var(--primary-border);
-    background: var(--primary-bg);
-    color: var(--primary);
   }
 
   .alert,

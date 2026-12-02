@@ -87,6 +87,8 @@
     font-size: var(--font-xl);
     font-weight: 600;
     line-height: 1.4;
+    /* Длинные имена без пробелов (логины, ФИО) не должны выталкивать страницу. */
+    overflow-wrap: anywhere;
   }
 
   .toolbar-description {
