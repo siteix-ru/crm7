@@ -11,15 +11,12 @@
     LICENSE_URL
   } from '../lib/about';
   import Logo from '../lib/components/ui/Logo.svelte';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import { router } from '../lib/router.svelte';
 </script>
 
 <section class="page">
-  <div class="page-hero">
-    <div class="head">
-      <h1>О программе</h1>
-    </div>
-  </div>
+  <PageToolbar title="О программе" />
 
   <div class="card intro">
     <Logo size={64} />
@@ -343,15 +340,6 @@
     flex-direction: column;
     gap: var(--space-4);
   }
-
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-  }
-
 
   .card {
     padding: var(--space-4);

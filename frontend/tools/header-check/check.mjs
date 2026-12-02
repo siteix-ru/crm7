@@ -36,7 +36,9 @@ const ROUTES = [
   { name: 'stock-group-edit', path: '/stocks/groups/1' },
   { name: 'subst-edit', path: '/staff/substitutions/25' },
   { name: 'wh-view', path: '/stocks/warehouses/1' },
-  { name: 'profile', path: '/profile' }
+  { name: 'profile', path: '/profile' },
+  { name: 'manager-profile', path: '/users/18' },
+  { name: 'about', path: '/about' }
 ];
 
 const routes = (process.env.CRM_ROUTES
@@ -120,11 +122,12 @@ async function main() {
           };
         });
 
-        const problems = [];
-        if (!report.hasToolbar) problems.push('нет .page-toolbar');
-        if (report.h1Count !== 1) problems.push(`h1 в шапке: ${report.h1Count}`);
-        if (!report.hasTrigger) problems.push('нет триггера меню');
-        if (report.hasLegacy) problems.push('осталась legacy-шапка');
+  const problems = [];
+  if (!report.hasToolbar) problems.push('нет .page-toolbar');
+  if (report.h1Count !== 1) problems.push(`h1 в шапке: ${report.h1Count}`);
+  const needsTrigger = route.name !== 'about';
+  if (needsTrigger && !report.hasTrigger) problems.push('нет триггера меню');
+  if (report.hasLegacy) problems.push('осталась legacy-шапка');
         if (report.overflow > 0) problems.push(`горизонтальное переполнение: ${report.overflow}px`);
         if (viewport.name === 'mobile' && report.triggerLabelVisible) {
           problems.push('подпись триггера не скрыта на мобильном');

@@ -7,9 +7,19 @@
   import { avatars } from '../lib/stores/avatar.svelte';
   import { auth } from '../lib/stores/auth.svelte';
   import { router } from '../lib/router.svelte';
-  import Button from '../lib/components/ui/Button.svelte';
-  import Icon from '../lib/components/ui/Icon.svelte';
+  import { normalizeReturnTo } from '../lib/navigation-context';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
+
+  interface ProfileMenuItem {
+    id: string;
+    label: string;
+    icon?: string;
+    disabled?: boolean;
+    separator?: boolean;
+    onclick: () => void;
+  }
 
   interface Props {
     id: number;
@@ -33,6 +43,43 @@
 
   const isSelf = $derived(auth.user?.id === id);
   const canChat = $derived((auth.user?.level ?? 0) >= 10 && !isSelf && (profile?.is_staff ?? false));
+
+  const returnHref = $derived(
+    normalizeReturnTo(router.current.query.get('returnTo'), null, router.current.path)
+  );
+
+  function goBack(): void {
+    if (returnHref !== null) {
+      router.navigate(returnHref);
+      return;
+    }
+    window.history.back();
+  }
+
+  const menuItems = $derived.by((): ProfileMenuItem[] => {
+    const noop = (): void => {};
+    const menu: ProfileMenuItem[] = [
+      {
+        id: 'back',
+        label: 'Назад',
+        icon: 'arrow-left',
+        onclick: goBack
+      }
+    ];
+
+    if (canChat) {
+      menu.push({ id: 'sep-actions', label: '', separator: true, onclick: noop });
+      menu.push({
+        id: 'chat',
+        label: 'Написать в чат',
+        icon: 'chat',
+        disabled: chatBusy,
+        onclick: () => void openChat()
+      });
+    }
+
+    return menu;
+  });
 
   async function openChat(): Promise<void> {
     chatBusy = true;
@@ -68,39 +115,43 @@
 </script>
 
 <section class="page">
-  <div class="head">
-    <button
-      type="button"
-      class="page-icon-btn"
-      title="Назад"
-      aria-label="Назад"
-      onclick={() => window.history.back()}
-    >
-      <Icon name="arrow-left" size={16} />
-    </button>
-  </div>
+  <PageToolbar
+    title={profile?.name ?? 'Профиль пользователя'}
+    description={roleTitle}
+    actionsLabel="Действия профиля"
+  >
+    {#snippet leading()}
+      <span class="avatar">
+        {#if avatarUrl}
+          <img src={avatarUrl} alt="" />
+        {:else}
+          <span style:background={avatarBg}>{letter}</span>
+        {/if}
+      </span>
+    {/snippet}
+
+    {#snippet meta()}
+      {#if profile?.position}<div class="position">{profile.position}</div>{/if}
+    {/snippet}
+
+    {#snippet actions()}
+      <div class="profile-menu">
+        <ToolbarMenu
+          label="Действия профиля"
+          items={menuItems}
+          triggerLabel="Действия"
+          triggerIcon="more"
+          menuAlign="end"
+        />
+      </div>
+    {/snippet}
+  </PageToolbar>
 
   {#if loading}
     <div class="center"><Spinner size={26} /></div>
   {:else if error}
     <div class="alert">{error}</div>
   {:else if profile}
-    <div class="card profile">
-      <div class="avatar">
-        {#if avatarUrl}
-          <img src={avatarUrl} alt="" />
-        {:else}
-          <span style:background={avatarBg}>{letter}</span>
-        {/if}
-      </div>
-
-      <div class="info">
-        <h1>{profile.name}</h1>
-        <div class="role">{roleTitle}</div>
-        {#if profile.position}<div class="position">{profile.position}</div>{/if}
-      </div>
-    </div>
-
     <div class="card">
       <h2>Контакты</h2>
       <dl class="contacts">
@@ -124,14 +175,6 @@
           <div><dt>Компания</dt><dd>{profile.company}</dd></div>
         {/if}
       </dl>
-
-      {#if canChat}
-        <div class="actions">
-          <Button variant="ghost" loading={chatBusy} onclick={() => void openChat()}>
-            Написать в чат
-          </Button>
-        </div>
-      {/if}
     </div>
   {/if}
 </section>
@@ -144,9 +187,15 @@
     width: 100%;
   }
 
-  .head {
-    display: flex;
-    align-items: center;
+  .profile-menu {
+    display: inline-flex;
+    min-width: 0;
+  }
+
+  @media (max-width: 480px) {
+    .profile-menu :global(.trigger-label) {
+      display: none;
+    }
   }
 
   .card {
@@ -157,22 +206,16 @@
     box-shadow: var(--shadow-sm);
   }
 
-  .profile {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-  }
-
   .avatar {
-    width: 96px;
-    height: 96px;
+    width: 56px;
+    height: 56px;
     flex: 0 0 auto;
     display: grid;
     place-items: center;
     border-radius: 50%;
     background: color-mix(in srgb, var(--primary) 10%, white);
     color: var(--primary);
-    font-size: 30px;
+    font-size: 20px;
     font-weight: 600;
     overflow: hidden;
     border: 1px solid var(--border);
@@ -192,24 +235,9 @@
     color: #fff;
   }
 
-  h1 {
-    margin: 0;
-    font-size: 22px;
-  }
-
   h2 {
     margin: 0 0 var(--space-3);
     font-size: 16px;
-  }
-
-  .role {
-    margin-top: 4px;
-    display: inline-block;
-    font-size: 12px;
-    padding: 2px 10px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    color: var(--muted);
   }
 
   .position {
@@ -238,12 +266,6 @@
   .contacts a {
     color: var(--primary);
     text-decoration: none;
-  }
-
-  .actions {
-    display: flex;
-    gap: var(--space-2);
-    margin-top: var(--space-3);
   }
 
   .alert {
