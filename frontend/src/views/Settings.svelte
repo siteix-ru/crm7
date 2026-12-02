@@ -46,6 +46,8 @@
   } from '../lib/api/types';
   import Admin from './Admin.svelte';
   import PageBadge from '../lib/components/dev/PageBadge.svelte';
+  import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
+  import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import Button from '../lib/components/ui/Button.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
   import Input from '../lib/components/ui/Input.svelte';
@@ -126,8 +128,6 @@
   let moduleItems = $state<ModuleItem[]>([]);
   let modulesLoading = $state(false);
   let modulesError = $state('');
-  let modulesExpanded = $state(false);
-  let mailExpanded = $state(false);
 
   const settingsRoute = $derived.by(() => {
     const parts = router.current.path.split('/').filter(Boolean);
@@ -192,17 +192,63 @@
   const activeTitle = $derived.by(() => {
     const section = visibleSettingsTabs.find((item) => item.code === tab);
 
-    if (tab === 'modules') {
-      const module = moduleItems.find((item) => item.code === moduleCode);
-      return module ? `${section?.title ?? ''} / ${module.title}` : section?.title ?? '';
-    }
-
     if (tab === 'mail') {
       const mail = visibleMailTabs.find((item) => item.code === mailTab);
       return mail ? `${section?.title ?? ''} / ${mail.title}` : section?.title ?? '';
     }
 
     return section?.title ?? '';
+  });
+
+  const sectionTitle = $derived.by(
+    () => visibleSettingsTabs.find((item) => item.code === tab)?.title ?? ''
+  );
+
+  const sectionDescription = $derived.by(() => {
+    if (tab === 'mail') {
+      return visibleMailTabs.find((item) => item.code === mailTab)?.title ?? '';
+    }
+
+    return '';
+  });
+
+  const activeModule = $derived(
+    moduleItems.find((item) => item.code === moduleCode) ?? null
+  );
+
+  // Модули в выпадающем меню шапки: включённые сверху, отключённые — ниже чертой.
+  const moduleMenuItems = $derived.by(() => {
+    type MenuEntry = {
+      id: string;
+      label: string;
+      icon: string;
+      radio: boolean;
+      checked: boolean;
+      title: string;
+      separator?: boolean;
+      onclick: () => void;
+    };
+
+    const toItem = (module: ModuleItem): MenuEntry => ({
+      id: module.code,
+      label: module.title,
+      icon: module.enabled ? 'check' : 'close',
+      radio: true,
+      checked: module.code === moduleCode,
+      title: module.enabled ? module.description : `${module.description} (отключён)`,
+      onclick: () => openModule(module.code)
+    });
+
+    const enabled = moduleItems.filter((item) => item.enabled).map(toItem);
+    const disabled = moduleItems.filter((item) => !item.enabled).map(toItem);
+
+    if (disabled.length === 0) {
+      return enabled;
+    }
+
+    disabled[0] = { ...disabled[0], separator: true };
+
+    return [...enabled, ...disabled];
   });
 
   const pageBadgeId = $derived(
@@ -256,18 +302,6 @@
   $effect(() => {
     if (tab === 'updates' && canManageTech && !updateChecked && !updateBusy) {
       void checkForUpdates();
-    }
-  });
-
-  $effect(() => {
-    if (tab === 'modules') {
-      modulesExpanded = true;
-    }
-  });
-
-  $effect(() => {
-    if (tab === 'mail') {
-      mailExpanded = true;
     }
   });
 
@@ -460,6 +494,27 @@
 
   function syncModuleItems(next: ModuleItem[]): void {
     moduleItems = next;
+  }
+
+  function openModule(code: string): void {
+    router.navigate(`/settings/modules/${encodeURIComponent(code)}`);
+  }
+
+  function toggleModule(code: string): void {
+    const target = moduleItems.find((item) => item.code === code);
+
+    if (!target) {
+      return;
+    }
+
+    // «Склады» отключить нельзя: от них зависит учёт остатков.
+    if (target.code === 'warehouses') {
+      return;
+    }
+
+    moduleItems = moduleItems.map((item) =>
+      item.code === code ? { ...item, enabled: !item.enabled } : item
+    );
   }
 
   async function onModulesSaved(): Promise<void> {
@@ -823,110 +878,57 @@ async function saveSettings(): Promise<void> {
 
       <nav class="settings-nav">
         {#each visibleSettingsTabs as item (item.code)}
-          {#if item.code === 'modules'}
-            <button
-              type="button"
-              class="settings-nav-item"
-              class:active={tab === item.code}
-              aria-expanded={modulesExpanded}
-              onclick={() => {
-                modulesExpanded = !modulesExpanded;
-                if (modulesExpanded) mailExpanded = false;
-              }}
-            >
-              <Icon name={item.icon} size={16} />
-              <span class="settings-nav-label">{item.title}</span>
-              <Icon name={modulesExpanded ? 'arrow-up' : 'arrow-down'} size={14} />
-            </button>
-
-            {#if modulesExpanded}
-              <div class="settings-nav-children">
-                {#if modulesLoading}
-                  <div class="settings-nav-state"><Spinner size={14} /></div>
-                {:else if modulesError}
-                  <div class="settings-nav-state error">{modulesError}</div>
-                {:else if moduleItems.length === 0}
-                  <div class="settings-nav-state">Нет модулей</div>
-                {:else}
-                  {#each moduleItems as module (module.code)}
-                    <a
-                      class="settings-nav-child"
-                      class:active={tab === 'modules' && moduleCode === module.code}
-                      href={`#/settings/modules/${encodeURIComponent(module.code)}`}
-                      aria-current={tab === 'modules' && moduleCode === module.code ? 'page' : undefined}
-                      onclick={() => {
-                        modulesExpanded = true;
-                        mailExpanded = false;
-                      }}
-                    >
-                      <span class="settings-nav-label">{module.title}</span>
-                      {#if !module.enabled}
-                        <span class="settings-nav-dot" title="Отключён" aria-label="Отключён"></span>
-                      {/if}
-                    </a>
-                  {/each}
-                {/if}
-              </div>
-            {/if}
-          {:else if item.code === 'mail'}
-            <button
-              type="button"
-              class="settings-nav-item"
-              class:active={tab === item.code}
-              aria-expanded={mailExpanded}
-              onclick={() => {
-                mailExpanded = !mailExpanded;
-                if (mailExpanded) modulesExpanded = false;
-              }}
-            >
-              <Icon name={item.icon} size={16} />
-              <span class="settings-nav-label">{item.title}</span>
-              <Icon name={mailExpanded ? 'arrow-up' : 'arrow-down'} size={14} />
-            </button>
-
-            {#if mailExpanded}
-              <div class="settings-nav-children">
-                {#each visibleMailTabs as mailItem (mailItem.code)}
-                  <a
-                    class="settings-nav-child"
-                    class:active={tab === 'mail' && mailTab === mailItem.code}
-                    href={`#/settings/mail/${mailItem.code}`}
-                    aria-current={tab === 'mail' && mailTab === mailItem.code ? 'page' : undefined}
-                    onclick={() => {
-                      mailExpanded = true;
-                      modulesExpanded = false;
-                    }}
-                  >
-                    <span class="settings-nav-label">{mailItem.title}</span>
-                  </a>
-                {/each}
-              </div>
-            {/if}
-          {:else}
-            <a
-              class="settings-nav-item"
-              class:active={tab === item.code}
-              href={`#/settings/${item.code}`}
-              aria-current={tab === item.code ? 'page' : undefined}
-              onclick={() => {
-                modulesExpanded = false;
-                mailExpanded = false;
-              }}
-            >
-              <Icon name={item.icon} size={16} />
-              <span class="settings-nav-label">{item.title}</span>
-            </a>
-          {/if}
+          <a
+            class="settings-nav-item"
+            class:active={tab === item.code}
+            href={`#/settings/${item.code}`}
+            aria-current={tab === item.code ? 'page' : undefined}
+          >
+            <Icon name={item.icon} size={16} />
+            <span class="settings-nav-label">{item.title}</span>
+          </a>
         {/each}
       </nav>
     </aside>
 
     <div class="settings-main">
-      <div class="settings-main-head">
-        <div class="head">
-          <h1>{activeTitle || 'Настройки'}</h1>
-        </div>
-      </div>
+      <PageToolbar
+        title={tab === 'mail' ? (activeTitle || 'Настройки') : (sectionTitle || 'Настройки')}
+        description={sectionDescription}
+        actionsLabel="Действия раздела"
+      >
+        {#snippet leading()}
+          {#if tab === 'modules' && moduleItems.length > 0}
+            <ToolbarMenu
+              label="Выбор модуля"
+              triggerLabel={activeModule?.title ?? 'Модуль'}
+              triggerIcon="types"
+              items={moduleMenuItems}
+            />
+          {/if}
+        {/snippet}
+
+        {#snippet meta()}
+          {#if tab === 'modules' && moduleItems.length > 0}
+            <div class="module-meta">
+              <span class="module-meta-state" class:on={activeModule?.enabled}>
+                {activeModule?.enabled ? 'Модуль включён' : 'Модуль отключён'}
+              </span>
+              {#if activeModule?.code === 'warehouses'}
+                <span class="module-meta-note">Обязательный модуль</span>
+              {:else if canManageTech}
+                <button
+                  type="button"
+                  class="module-meta-toggle"
+                  onclick={() => activeModule && toggleModule(activeModule.code)}
+                >
+                  {activeModule?.enabled ? 'Отключить' : 'Включить'}
+                </button>
+              {/if}
+            </div>
+          {/if}
+        {/snippet}
+      </PageToolbar>
 
 
   {#if error}
@@ -947,18 +949,20 @@ async function saveSettings(): Promise<void> {
 
 
     {#if tab === 'modules'}
-      {#if moduleCode}
+      {#if modulesLoading && moduleItems.length === 0}
+        <div class="center"><Spinner size={26} /></div>
+      {:else if modulesError}
+        <div class="alert" role="alert">{modulesError}</div>
+      {:else if moduleCode}
         <Admin
           section="modules"
           moduleCode={moduleCode}
           onsaved={onModulesSaved}
           onmoduleschange={syncModuleItems}
         />
-      {:else if modulesLoading}
-        <div class="center"><Spinner size={26} /></div>
       {:else}
         <div class="card">
-          <p class="hint">Выберите модуль в меню «Модули».</p>
+          <p class="hint">Нет доступных модулей.</p>
         </div>
       {/if}
     {:else if tab === 'docs'}
@@ -1444,12 +1448,13 @@ async function saveSettings(): Promise<void> {
     gap: 2px;
   }
 
-  .settings-nav-item,
-  .settings-nav-child {
+  .settings-nav-item {
     display: flex;
     align-items: center;
+    gap: 8px;
     width: 100%;
     min-height: 34px;
+    padding: 7px 10px;
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
     background: transparent;
@@ -1461,11 +1466,6 @@ async function saveSettings(): Promise<void> {
     cursor: pointer;
   }
 
-  .settings-nav-item {
-    gap: 8px;
-    padding: 7px 10px;
-  }
-
   .settings-nav-label {
     flex: 1 1 auto;
     min-width: 0;
@@ -1474,52 +1474,15 @@ async function saveSettings(): Promise<void> {
     white-space: nowrap;
   }
 
-  .settings-nav-item:hover,
-  .settings-nav-child:hover {
+  .settings-nav-item:hover {
     background: var(--fill-tertiary);
   }
 
-  .settings-nav-item.active,
-  .settings-nav-child.active {
+  .settings-nav-item.active {
     border-color: transparent;
     background: var(--primary-bg);
     color: var(--primary);
     font-weight: 600;
-  }
-
-  .settings-nav-children {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 2px 0 6px 14px;
-    padding-left: 8px;
-    border-left: 1px solid var(--border-secondary);
-  }
-
-  .settings-nav-child {
-    min-height: 30px;
-    gap: 8px;
-    padding: 6px 10px;
-    color: var(--muted);
-  }
-
-  .settings-nav-state {
-    padding: 6px 10px;
-    color: var(--muted);
-    font-size: 12px;
-  }
-
-  .settings-nav-state.error {
-    color: var(--danger);
-  }
-
-  .settings-nav-dot {
-    flex: 0 0 6px;
-    width: 6px;
-    height: 6px;
-    margin-left: 2px;
-    border-radius: 50%;
-    background: var(--muted);
   }
 
   .settings-main {
@@ -1528,33 +1491,50 @@ async function saveSettings(): Promise<void> {
     min-width: 0;
   }
 
-  .settings-main-head {
+  /* Состояние модуля в шапке: подпись + действие без отдельной карточки. */
+  .module-meta {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    margin-bottom: var(--space-4);
+    gap: var(--space-2);
+    font-size: var(--font-sm);
   }
 
-
-  h1 {
-    margin: 0;
-    font-size: var(--font-xl);
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--text);
+  .module-meta-state {
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--fill-tertiary);
+    color: var(--text-description);
+    font-size: 12px;
+    font-weight: 500;
   }
+
+  .module-meta-state.on {
+    background: var(--success-bg);
+    color: var(--success-text);
+  }
+
+  .module-meta-note {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .module-meta-toggle {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--primary);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
 
   h2 {
     margin: 0;
     font-size: 16px;
-  }
-
-  .head {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-1);
   }
 
   @media (max-width: 900px) {
