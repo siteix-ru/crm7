@@ -62,27 +62,34 @@ ssh crm7-server "cd /srv/projects/crm7-test && docker compose logs --tail=100 ph
 | crm7 | `siteix-ru/crm7` (`master`) | `C:\AI_Proects\crm7` |
 | GlowCRM | `siteix-ru/glowcrm` | `C:\AI_Proects\GlowCRM` |
 
-## Версии стендов crm7 (на 02 декабря 2026)
+## Версии стендов crm7 (на 03 декабря 2026)
 
 | Стенд | `CRM7_VERSION` в `.env` | Образ в контейнерах |
 | --- | --- | --- |
 | `crm7-k` | `1.8.17` | `crm7-app/web:1.8.17` (= `sha-372d6b3`) |
-| `crm7-test` | `sha-961f5b0` | `crm7-app/web:sha-961f5b0` |
+| `crm7-test` | `sha-f7448fb` | `ghcr.io/siteix-ru/crm7-app:sha-f7448fb`, `ghcr.io/siteix-ru/crm7-web:sha-f7448fb` |
 | `crm7-demo` | `1.8.17` | `crm7-app/web:1.8.17` (те же digest) |
 
-`crm7-test` обновлён 02 декабря 2026 до `sha-961f5b0`: `build_images.py --skip-build --push --server root@172.30.173.240:22 --tag sha-961f5b0`
-и `release_crm7.py --env test --tag sha-961f5b0 --server root@172.30.173.240:22`
-(ветка `feature/stage-3.4.5-security-access-hardening`: все пять волн миграции legacy-шапок
-на `PageToolbar` + одно `ToolbarMenu` — CLI-NEW, STAFF-NEW, STAFF-SUBST-NEW/EDIT, REQ-NEW,
-STK-GROUP-NEW/EDIT, STK-PRICE-TYPE-NEW/EDIT, WH-VIEW, PROFILE, USER-PROFILE, ABOUT;
-удалён глобальный CSS `.page-hero`, `.page-icon-btn` оставлен для LEGAL).
+`crm7-test` обновлён 03 декабря 2026 до `sha-f7448fb`:
+`build_images.py --skip-build --push --server root@172.30.173.240:22 --tag sha-f7448fb`
+и `release_crm7.py --env test --tag sha-f7448fb --server root@172.30.173.240:22`
+(ветка `feature/stage-3.4.5-security-access-hardening`): монолит `/settings` разделён на шесть
+самостоятельных страниц с `PageToolbar`, пункты вынесены в группу «Система» бокового меню,
+добавлен `SettingsShell`, `LegalDocumentsEditor` и реестр `sections.ts`; исправлены редирект
+`/settings` и lazy-загрузка страниц; восстановлены случайно перезаписанные `RequestCard.svelte`,
+`OrganizationSettings.svelte`, `StocksRepository.php`; добавлены глобальные дефолты единиц
+`CRM_DEFAULT_*` и вкладка «Единицы измерения» на складе.
 Миграций к применению не было (`applied 98, pending 0`); health `{"status":"ok","database":"ok"}`.
-Проверено в собранном бандле контейнера `crm7-test-web`: правил `page-hero` — 0.
+В бандле `crm7-test-web` присутствуют отдельные чанки `SettingsModules`, `SettingsMail`,
+`SettingsDatabase`, `SettingsUpdates`.
+Переменные `CRM_DEFAULT_*` на стенде не заданы — действуют встроенные дефолты (`шт`, `0.001`).
 Публичный вход `www.crm7.ru:21023` из локальной сети недоступен — собрать/выкатить
  можно через LAN-адрес `172.30.173.240` (alias `crm7-server`).
 
-Предыдущее обновление `sha-d7e6fe7` (единицы измерения/количество — снимки в заявках,
-цена по `PRICE_UNIT`, точность `DECIMAL(30,10)`, каталог `units`, миграции `094–097`).
+Предыдущие обновления: `sha-6901304` (шапка `PageToolbar` и карточки `ModuleSettings` на
+`/settings/modules/requests`), `sha-961f5b0` (волны миграции legacy-шапок на `PageToolbar`,
+удалён глобальный CSS `.page-hero`), `sha-d7e6fe7` (единицы измерения/количество — снимки
+в заявках, цена по `PRICE_UNIT`, точность `DECIMAL(30,10)`, каталог `units`, миграции `094–097`).
 
 Миграция `093_client_type.sql` применена на тест-стенде (`applied 93, pending 1` → `applied 94, pending 0`),
 health `ok`/`database ok`.
