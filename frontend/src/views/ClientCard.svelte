@@ -54,6 +54,7 @@
   import SortDialog from '../lib/components/ui/SortDialog.svelte';
   import SearchInput from '../lib/components/ui/SearchInput.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
+  import LogoLoader from '../lib/components/ui/LogoLoader.svelte';
   import StatusBadge from '../lib/components/StatusBadge.svelte';
   import { appSettings } from '../lib/stores/app-settings.svelte';
   import { auth } from '../lib/stores/auth.svelte';
@@ -1990,7 +1991,7 @@
   {/if}
 
   {#if loading}
-    <div class="center"><Spinner size={26} /></div>
+    <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
   {:else if error}
     <div class="alert" role="alert">
       <span class="alert-icon"><Icon name="close-circle" size={16} /></span>

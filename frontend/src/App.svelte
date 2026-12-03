@@ -5,7 +5,7 @@
   import { appSettings } from './lib/stores/app-settings.svelte';
   import { filterPrefs } from './lib/stores/filter-prefs.svelte';
   import { matchRoute, router } from './lib/router.svelte';
-  import Spinner from './lib/components/ui/Spinner.svelte';
+  import LogoLoader from './lib/components/ui/LogoLoader.svelte';
   import Button from './lib/components/ui/Button.svelte';
   import CookieNotice from './lib/components/CookieNotice.svelte';
   import AppShell from './lib/components/layout/AppShell.svelte';
@@ -87,7 +87,7 @@
         <Button variant="primary" onclick={retryBoot}>Повторить</Button>
       </div>
     {:else}
-      <Spinner size={28} />
+      <LogoLoader size={44} label="Загружаем CRM7…" />
     {/if}
   </div>
 {:else if !auth.isAuthenticated || route === '/reset'}

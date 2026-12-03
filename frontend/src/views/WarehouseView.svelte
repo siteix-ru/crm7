@@ -14,7 +14,7 @@
   import { router } from '../lib/router.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
-  import Spinner from '../lib/components/ui/Spinner.svelte';
+  import LogoLoader from '../lib/components/ui/LogoLoader.svelte';
   import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
 
   interface WarehouseViewMenuItem {
@@ -190,7 +190,7 @@
   {/if}
 
   {#if loading}
-    <div class="center"><Spinner size={26} /></div>
+    <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
   {:else if warehouse}
     <div class="card">
       {#if tab === 'main'}

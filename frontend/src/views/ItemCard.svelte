@@ -9,7 +9,7 @@
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import Modal from '../lib/components/ui/Modal.svelte';
-  import Spinner from '../lib/components/ui/Spinner.svelte';
+  import LogoLoader from '../lib/components/ui/LogoLoader.svelte';
   import { appSettings } from '../lib/stores/app-settings.svelte';
   import { auth } from '../lib/stores/auth.svelte';
   import { cart } from '../lib/stores/cart.svelte';
@@ -276,7 +276,7 @@
   {/if}
 
   {#if loading}
-    <div class="center"><Spinner size={26} /></div>
+    <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
   {:else if item}
     {@const target = item}
     <div class="layout">

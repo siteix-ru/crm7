@@ -25,6 +25,7 @@
   import Modal from '../lib/components/ui/Modal.svelte';
   import Icon from '../lib/components/ui/Icon.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
+  import LogoLoader from '../lib/components/ui/LogoLoader.svelte';
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import { formatDate, formatDateTime, formatRelative, formatSize } from '../lib/format';
@@ -1177,7 +1178,7 @@
     {/if}
 
     {#if loading}
-      <div class="center"><Spinner size={26} /></div>
+      <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
     {:else if threads.length === 0}
       <div class="empty">Диалогов нет</div>
     {:else if filteredThreads.length === 0}

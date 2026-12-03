@@ -38,7 +38,7 @@
   import Input from '../../lib/components/ui/Input.svelte';
   import Modal from '../../lib/components/ui/Modal.svelte';
   import MultiSelect from '../../lib/components/ui/MultiSelect.svelte';
-  import Spinner from '../../lib/components/ui/Spinner.svelte';
+  import LogoLoader from '../../lib/components/ui/LogoLoader.svelte';
 
   type MailTab = 'smtp' | 'templates' | 'schedules' | 'queue';
   type QueueFilter = 'all' | 'pending' | 'failed' | 'sent';
@@ -591,7 +591,7 @@
         <p class="hint">Для вашей роли не настроен доступ к настройкам почты.</p>
       </div>
     {:else if loading}
-      <div class="center"><Spinner size={26} /></div>
+      <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
     {:else if loadError}
       <div class="alert" role="alert">
         <span>{loadError}</span>

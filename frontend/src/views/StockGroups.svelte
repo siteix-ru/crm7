@@ -8,7 +8,7 @@
   import Icon from '../lib/components/ui/Icon.svelte';
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
-  import Spinner from '../lib/components/ui/Spinner.svelte';
+  import LogoLoader from '../lib/components/ui/LogoLoader.svelte';
   import { directoryValue, type DirectoryField } from '../lib/views/directory-fields';
 
   const columns: DirectoryField<ItemGroup>[] = [
@@ -100,7 +100,7 @@
   {/if}
 
   {#if loading}
-    <div class="center"><Spinner size={26} /></div>
+    <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
   {:else}
     <div class="card">
       {#if groups.length === 0}

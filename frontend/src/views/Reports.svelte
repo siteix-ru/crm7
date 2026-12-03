@@ -22,6 +22,7 @@
   import FiltersModal from '../lib/components/ui/FiltersModal.svelte';
   import Pager from '../lib/components/ui/Pager.svelte';
   import Spinner from '../lib/components/ui/Spinner.svelte';
+  import LogoLoader from '../lib/components/ui/LogoLoader.svelte';
   import StatusBadge from '../lib/components/StatusBadge.svelte';
   import { formatDateTime, formatMinutes } from '../lib/format';
   import { clampPeriod, daysAgoIso, defaultPeriod, isoDate, todayIso } from '../lib/period';
@@ -372,7 +373,7 @@ const filterDefaults = {
   {/if}
 
   {#if loading}
-    <div class="center"><Spinner size={26} /></div>
+    <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
   {:else if summary}
     <div class="tiles">
       <div class="tile">

@@ -45,7 +45,7 @@
   import Textarea from '../lib/components/ui/Textarea.svelte';
   import PhotoGallery from '../lib/components/stocks/PhotoGallery.svelte';
   import SearchInput from '../lib/components/ui/SearchInput.svelte';
-  import Spinner from '../lib/components/ui/Spinner.svelte';
+  import LogoLoader from '../lib/components/ui/LogoLoader.svelte';
   import { appSettings } from '../lib/stores/app-settings.svelte';
   import { formatDate, stockQuantityText } from '../lib/format';
   import { router } from '../lib/router.svelte';
@@ -953,7 +953,7 @@
   {/if}
 
   {#if loading}
-    <div class="center"><Spinner size={26} /></div>
+    <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
   {:else}
     <div class="layout">
       <div class="card">
@@ -1337,7 +1337,7 @@
   {/if}
 
   {#if pickerLoading}
-    <div class="center"><Spinner size={26} /></div>
+    <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
   {:else if pickerQuery.trim() === ''}
     <div class="empty">Введите название или артикул</div>
   {:else if pickerResults.length === 0}

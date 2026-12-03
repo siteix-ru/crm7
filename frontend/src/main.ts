@@ -10,6 +10,17 @@ if (!target) {
 
 const app = mount(App, { target });
 
+// Заставка из index.html уступает экран приложению: дальше загрузку показывает
+// LogoLoader с тем же знаком и кольцом, поэтому переход выглядит непрерывным.
+const splash = document.getElementById('boot-splash');
+
+if (splash) {
+  requestAnimationFrame(() => {
+    splash.classList.add('is-hidden');
+    window.setTimeout(() => splash.remove(), 240);
+  });
+}
+
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {

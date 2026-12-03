@@ -13,7 +13,7 @@
   import FiltersModal from '../lib/components/ui/FiltersModal.svelte';
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
-  import Spinner from '../lib/components/ui/Spinner.svelte';
+  import LogoLoader from '../lib/components/ui/LogoLoader.svelte';
 
   let filtersRef: FiltersModal | null = $state(null);
 
@@ -157,7 +157,7 @@
   {#if error}<div class="alert">{error}</div>{/if}
 
   {#if loading && summary === null}
-    <div class="center"><Spinner size={26} /></div>
+    <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
   {:else if summary}
     <div class="cards">
       <div class="stat">

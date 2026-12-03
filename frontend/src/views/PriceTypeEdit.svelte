@@ -12,7 +12,7 @@
   import Icon from '../lib/components/ui/Icon.svelte';
   import Input from '../lib/components/ui/Input.svelte';
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
-  import Spinner from '../lib/components/ui/Spinner.svelte';
+  import LogoLoader from '../lib/components/ui/LogoLoader.svelte';
   import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
 
   interface PriceTypeMenuItem {
@@ -220,7 +220,7 @@
   {/if}
 
   {#if loading}
-    <div class="center"><Spinner size={26} /></div>
+    <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
   {:else if !isNew && type === null}
     <div class="empty">Тип цен не найден.</div>
   {:else}

@@ -8,7 +8,7 @@
   import { settingsBadgeId } from '../../lib/dev/page-badges';
   import SettingsShell from '../../lib/components/settings/SettingsShell.svelte';
   import ToolbarMenu from '../../lib/components/layout/ToolbarMenu.svelte';
-  import Spinner from '../../lib/components/ui/Spinner.svelte';
+  import LogoLoader from '../../lib/components/ui/LogoLoader.svelte';
   import ModuleSettings from '../../lib/components/settings/ModuleSettings.svelte';
 
   let moduleItems = $state<ModuleItem[]>([]);
@@ -186,7 +186,7 @@
     {/if}
 
     {#if modulesLoading && moduleItems.length === 0}
-      <div class="center"><Spinner size={26} /></div>
+      <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
     {:else if moduleCode}
       <ModuleSettings
         module={activeModule!}

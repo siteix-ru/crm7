@@ -3,7 +3,7 @@
   import { ChunkLoader, type ChunkStatus } from '../chunk-loader';
   import Button from './ui/Button.svelte';
   import EmptyState from './ui/EmptyState.svelte';
-  import Spinner from './ui/Spinner.svelte';
+  import LogoLoader from './ui/LogoLoader.svelte';
 
   interface Props {
     load: () => Promise<{ default: Component<any> }>;
@@ -56,13 +56,14 @@
   {@const ViewComponent = View}
   <ViewComponent {...props} />
 {:else}
-  <div class="lazy"><Spinner size={24} /></div>
+  <div class="lazy"><LogoLoader size={36} delay={120} label="Загружаем раздел…" /></div>
 {/if}
 
 <style>
   .lazy {
     display: grid;
     place-items: center;
+    min-height: 45vh;
     padding: var(--space-6);
   }
 

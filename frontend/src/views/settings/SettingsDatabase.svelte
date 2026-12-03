@@ -8,7 +8,7 @@
   import SettingsShell from '../../lib/components/settings/SettingsShell.svelte';
   import Button from '../../lib/components/ui/Button.svelte';
   import Input from '../../lib/components/ui/Input.svelte';
-  import Spinner from '../../lib/components/ui/Spinner.svelte';
+  import LogoLoader from '../../lib/components/ui/LogoLoader.svelte';
 
   let db = $state<DatabaseSettings | null>(null);
   let dbPort = $state('3306');
@@ -129,7 +129,7 @@
         <p class="hint">Для управления базой данных требуется право <code>roles.manage</code>.</p>
       </div>
     {:else if loading}
-      <div class="center"><Spinner size={26} /></div>
+      <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
     {:else if error}
       <div class="alert" role="alert">{error}</div>
     {:else if db}

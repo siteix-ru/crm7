@@ -10,7 +10,7 @@
   import PageToolbar from '../lib/components/layout/PageToolbar.svelte';
   import ToolbarMenu from '../lib/components/layout/ToolbarMenu.svelte';
   import Pager from '../lib/components/ui/Pager.svelte';
-  import Spinner from '../lib/components/ui/Spinner.svelte';
+  import LogoLoader from '../lib/components/ui/LogoLoader.svelte';
   import { formatDateTime } from '../lib/format';
   import { auditLabel, entityLabel } from '../lib/labels';
   import { maxPage } from '../lib/views/pagination';
@@ -240,7 +240,7 @@
   {/if}
 
   {#if auditLoading}
-    <div class="center"><Spinner size={26} /></div>
+    <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
   {:else if audit.length === 0}
     <div class="empty">
       <p>{hasQuery ? 'Ничего не найдено' : 'Записей нет'}</p>
