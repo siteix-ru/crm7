@@ -145,14 +145,17 @@
   description={activeModule?.description}
   actionsLabel="Действия раздела"
 >
-  {#snippet leading()}
+  {#snippet actions()}
     {#if moduleItems.length > 0}
-      <ToolbarMenu
-        label="Выбор модуля"
-        triggerLabel={activeModule?.title ?? 'Модуль'}
-        triggerIcon="types"
-        items={moduleMenuItems}
-      />
+      <div class="page-menu">
+        <ToolbarMenu
+          label="Выбор модуля"
+          triggerLabel="Модули"
+          triggerIcon="types"
+          items={moduleMenuItems}
+          menuAlign="end"
+        />
+      </div>
     {/if}
   {/snippet}
 
@@ -201,6 +204,17 @@
 </SettingsShell>
 
 <style>
+  .page-menu {
+    display: inline-flex;
+    min-width: 0;
+  }
+
+  @media (max-width: 480px) {
+    .page-menu :global(.trigger-label) {
+      display: none;
+    }
+  }
+
   .module-meta {
     display: flex;
     flex-wrap: wrap;

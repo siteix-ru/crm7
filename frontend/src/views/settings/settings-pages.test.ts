@@ -36,4 +36,17 @@ describe('SettingsModules routing', () => {
   it('waits for the module list before normalizing', () => {
     expect(modules).toContain('if (modulesLoading || moduleItems.length === 0)');
   });
+
+  it('places the module picker in the right-side actions region', () => {
+    expect(modules).toContain('{#snippet actions()}');
+    expect(modules).not.toContain('{#snippet leading()}');
+    expect(modules).toContain('<div class="page-menu">');
+    expect(modules).toContain('menuAlign="end"');
+  });
+
+  it('collapses the picker label on narrow screens', () => {
+    expect(modules).toMatch(
+      /@media \(max-width: 480px\)[\s\S]*?\.page-menu :global\(\.trigger-label\) \{\s*display: none;/
+    );
+  });
 });
