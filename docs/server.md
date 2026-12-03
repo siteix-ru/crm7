@@ -67,7 +67,7 @@ ssh crm7-server "cd /srv/projects/crm7-test && docker compose logs --tail=100 ph
 | Стенд | `CRM7_VERSION` в `.env` | Образ в контейнерах |
 | --- | --- | --- |
 | `crm7-k` | `1.8.17` | `crm7-app/web:1.8.17` (= `sha-372d6b3`) |
-| `crm7-test` | `sha-d275d13` | `ghcr.io/siteix-ru/crm7-app:sha-d275d13`, `ghcr.io/siteix-ru/crm7-web:sha-d275d13` |
+| `crm7-test` | `sha-4e35e8f` | `ghcr.io/siteix-ru/crm7-app:sha-4e35e8f`, `ghcr.io/siteix-ru/crm7-web:sha-4e35e8f` |
 | `crm7-demo` | `1.8.17` | `crm7-app/web:1.8.17` (те же digest) |
 
 Версия в таблице — это `CRM7_VERSION` в `.env` стенда, а не HEAD репозитория.
@@ -76,18 +76,22 @@ ssh crm7-server "cd /srv/projects/crm7-test && docker compose logs --tail=100 ph
 или `frontend/src/`, нужен новый тег; если только в `docs/` и `*.test.ts` — можно оставить
 текущий.
 
-`crm7-test` обновлён 03 декабря 2026 до `sha-d275d13` (финальная версия дня):
-`build_images.py --skip-build --push --server root@172.30.173.240:22 --tag sha-d275d13`
-и `release_crm7.py --env test --tag sha-d275d13 --server root@172.30.173.240:22`.
-По результатам прицельного аудита убраны мёртвые импорты в страницах `views/settings`,
-пароль локального админа удалён из документации, обновлён тест шапки настроек.
+`crm7-test` обновлён 03 декабря 2026 до `sha-4e35e8f` (последняя версия дня):
+`build_images.py --skip-build --push --server root@172.30.173.240:22 --tag sha-4e35e8f`
+и `release_crm7.py --env test --tag sha-4e35e8f --server root@172.30.173.240:22`.
+По сравнению с `sha-d275d13`: `SettingsMail` загружает данные только активного раздела
+и кэширует уже открытые вкладки; невалидные под-адреса почты и модулей нормализуются
+на первый доступный раздел. Добавлены исходные тесты
+`frontend/src/views/settings/settings-pages.test.ts`.
 Миграций нет (`applied 98, pending 0`); health `{"status":"ok","database":"ok"}`.
 В бандле `crm7-test-web` — 16 отдельных чанков `Settings*`.
 Переменные `CRM_DEFAULT_*` на стенде не заданы — действуют встроенные дефолты (`шт`, `0.001`).
 Публичный вход `www.crm7.ru:21023` из локальной сети недоступен — собрать/выкатить
 можно через LAN-адрес `172.30.173.240` (alias `crm7-server`).
 
-Предыдущие обновления 03 декабря: `sha-f7448fb` — разделение `/settings` на шесть страниц
+Предыдущие обновления 03 декабря: `sha-d275d13` — прицельный аудит: убраны мёртвые
+импорты в страницах `views/settings`, пароль локального админа удалён из документации,
+обновлён тест шапки настроек; `sha-f7448fb` — разделение `/settings` на шесть страниц
 (`SettingsShell`, `LegalDocumentsEditor`, реестр `sections.ts`, пункты в группе «Система»),
 фикс редиректов и lazy-загрузки, восстановление перезаписанных файлов, `CRM_DEFAULT_*`
 и вкладка «Единицы измерения»; `sha-6901304` — шапка `PageToolbar` и карточки
