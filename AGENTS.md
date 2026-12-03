@@ -46,7 +46,7 @@ CRM для заявок клиентов: склад с ценами и корз
   `crm7_updater.py`, `publish_update_feed.py`, `publish_update_site.py`, `publish_setup_site.py`,
   `update-feed.json`, `update-site/` (база знаний update.crm7.ru), `setup-site/`
   (инструкция по установке setup.crm7.ru), `stand-updater/` (systemd-таймеры demo/k).
-- `docs/` — architecture, testing, ui, deploy, images, migrations, data-import, e2e, design-review, plan (исторический).
+- `docs/` — architecture, testing, ui, brand, deploy, images, migrations, data-import, e2e, design-review, plan (исторический).
 
 ## Локальный стенд
 
