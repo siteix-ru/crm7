@@ -62,6 +62,7 @@ export const pageBadges: Record<string, PageBadge> = {
   '/settings/mail': { id: 'SETTINGS-MAIL', task: '' },
   '/settings/mail/:tab': { id: 'SETTINGS-MAIL-DETAIL', task: '' },
   '/settings/messengers': { id: 'SETTINGS-MESSENGERS', task: '' },
+  '/settings/messengers/:channel': { id: 'SETTINGS-MESSENGERS-DETAIL', task: '' },
   '/settings/docs': { id: 'SETTINGS-DOCS', task: '' },
   '/settings/database': { id: 'SETTINGS-DATABASE', task: '' },
   '/settings/updates': { id: 'SETTINGS-UPDATES', task: '' }

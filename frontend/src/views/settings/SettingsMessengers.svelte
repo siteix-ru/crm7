@@ -11,16 +11,27 @@
     type MessengerChannelSettings
   } from '../../lib/api/messengers';
   import { auth } from '../../lib/stores/auth.svelte';
+  import { router } from '../../lib/router.svelte';
   import { settingsBadgeId } from '../../lib/dev/page-badges';
   import { formatDateTime } from '../../lib/format';
   import SettingsShell from '../../lib/components/settings/SettingsShell.svelte';
+  import ToolbarMenu from '../../lib/components/layout/ToolbarMenu.svelte';
   import Button from '../../lib/components/ui/Button.svelte';
   import Icon from '../../lib/components/ui/Icon.svelte';
   import Input from '../../lib/components/ui/Input.svelte';
   import Modal from '../../lib/components/ui/Modal.svelte';
   import LogoLoader from '../../lib/components/ui/LogoLoader.svelte';
 
+  type ChannelCode = 'max' | 'telegram';
   type ChannelAction = 'save' | 'check' | 'webhook' | 'delete';
+  type StatusTone = 'ok' | 'warn' | 'error' | 'idle';
+
+  /** Вкладка = один бот. Порядок задаёт и меню в шапке, и адрес по умолчанию. */
+  interface ChannelTab {
+    code: ChannelCode;
+    title: string;
+    icon: string;
+  }
 
   /** Черновик формы: то, что пользователь видит, но ещё не отправил на сервер. */
   interface ChannelDraft {
@@ -30,24 +41,23 @@
   }
 
   interface ChannelMeta {
-    title: string;
-    icon: string;
     purpose: string;
     tokenHint: string;
   }
 
-  type StatusTone = 'ok' | 'warn' | 'error' | 'idle';
+  const CHANNEL_TABS: ChannelTab[] = [
+    { code: 'max', title: 'MAX', icon: 'chat' },
+    { code: 'telegram', title: 'Telegram', icon: 'send' }
+  ];
+
+  const DEFAULT_CHANNEL: ChannelCode = 'max';
 
   const CHANNEL_META: Record<string, ChannelMeta> = {
     max: {
-      title: 'MAX',
-      icon: 'chat',
       purpose: 'Бот MAX для уведомлений и привязки сотрудников',
       tokenHint: 'Токен выдаёт платформа MAX для бизнеса при создании бота.'
     },
     telegram: {
-      title: 'Telegram',
-      icon: 'send',
       purpose: 'Бот Telegram для уведомлений и привязки сотрудников',
       tokenHint: 'Токен выдаёт @BotFather командой /newbot.'
     }
@@ -82,31 +92,57 @@
   let removeTarget = $state<MessengerChannelSettings | null>(null);
 
   const canManage = $derived(auth.can('messengers.manage'));
-  const pageBadgeId = $derived(settingsBadgeId('messengers'));
 
-  const anyBusy = $derived(Object.values(busyAction).some((value) => value !== ''));
-  const connectedCount = $derived(
-    channels.filter((item) => item.enabled && item.last_check_status === 'ok').length
+  const settingsRoute = $derived.by(() => {
+    const parts = router.current.path.split('/').filter(Boolean);
+    return { sub: parts[2] ? decodeURIComponent(parts[2]) : '' };
+  });
+
+  const channelTab = $derived<ChannelCode>(
+    CHANNEL_TABS.some((item) => item.code === settingsRoute.sub)
+      ? (settingsRoute.sub as ChannelCode)
+      : DEFAULT_CHANNEL
   );
 
-  const statusChip = $derived.by(() => {
-    if (channels.length === 0) {
-      return null;
-    }
+  const activeTab = $derived(
+    CHANNEL_TABS.find((item) => item.code === channelTab) ?? CHANNEL_TABS[0]
+  );
 
-    if (!channels.some((item) => item.enabled)) {
-      return { text: 'Каналы выключены', tone: 'idle' as StatusTone };
-    }
+  const activeChannel = $derived(channels.find((item) => item.channel === channelTab) ?? null);
+  const activeMeta = $derived(metaFor(channelTab));
 
-    return connectedCount === channels.length
-      ? { text: `Подключено: ${channels.length}`, tone: 'ok' as StatusTone }
-      : { text: `Подключено: ${connectedCount} из ${channels.length}`, tone: 'warn' as StatusTone };
-  });
+  const pageBadgeId = $derived(settingsBadgeId('messengers', channelTab));
+
+  const anyBusy = $derived(Object.values(busyAction).some((value) => value !== ''));
+
+  const description = $derived(`${activeTab.title}: токен бота, проверка связи и webhook`);
+
+  const statusChip = $derived(activeChannel ? statusOf(activeChannel) : null);
 
   /** Подставлять свой адрес имеет смысл только на публичном HTTPS-домене. */
   const publicHttps = $derived(
     typeof window !== 'undefined' && window.location.protocol === 'https:'
   );
+
+  // Смена вкладки не должна тащить уведомление от прошлого канала.
+  $effect(() => {
+    const tab = channelTab;
+    actionError = '';
+    notice = '';
+  });
+
+  // Неизвестный подраздел в адресе ведёт на первый канал.
+  $effect(() => {
+    if (!router.current.path.startsWith('/settings/messengers/')) {
+      return;
+    }
+
+    if (CHANNEL_TABS.some((item) => item.code === settingsRoute.sub)) {
+      return;
+    }
+
+    router.navigate(`/settings/messengers/${DEFAULT_CHANNEL}`, true);
+  });
 
   onMount(() => {
     void load();
@@ -170,8 +206,6 @@
   function metaFor(channel: string): ChannelMeta {
     return (
       CHANNEL_META[channel] ?? {
-        title: channel,
-        icon: 'chat',
         purpose: 'Канал уведомлений',
         tokenHint: ''
       }
@@ -207,6 +241,16 @@
     }
 
     return { text: 'Не проверялось', tone: 'warn' };
+  }
+
+  /** Статус канала для подсказки в меню: состояние видно до открытия вкладки. */
+  function tabHint(code: string): string {
+    const channel = channels.find((item) => item.channel === code);
+    return channel ? statusOf(channel).text : 'Не загружено';
+  }
+
+  function tabTitle(code: string): string {
+    return CHANNEL_TABS.find((item) => item.code === code)?.title ?? code;
   }
 
   /** Канал включён, но токена нет ни на сервере, ни в поле ввода. */
@@ -299,7 +343,7 @@
       const items = (await saveMessengerChannel(item.channel, draft.enabled, draft.token.trim()))
         .items;
       setChannels(items, true);
-      notice = `${metaFor(item.channel).title}: настройки сохранены`;
+      notice = `${tabTitle(item.channel)}: настройки сохранены`;
     });
   }
 
@@ -308,7 +352,7 @@
       const result = await checkMessengerChannel(item.channel);
       setChannels((await listMessengerChannels()).items, false);
 
-      const title = metaFor(item.channel).title;
+      const title = tabTitle(item.channel);
 
       if (result.connected) {
         notice = result.bot_name
@@ -353,18 +397,31 @@
     await run(item.channel, 'delete', async () => {
       setChannels((await deleteMessengerToken(item.channel)).items, true);
       removeTarget = null;
-      notice = `${metaFor(item.channel).title}: токен удалён, канал отключён`;
+      notice = `${tabTitle(item.channel)}: токен удалён, канал отключён`;
     });
   }
 </script>
 
-<SettingsShell
-  title="Мессенджеры"
-  description="Каналы MAX и Telegram: токен бота, проверка связи и webhook"
-  actionsLabel="Действия"
->
+<SettingsShell title="Мессенджеры" {description} actionsLabel="Действия">
   {#snippet actions()}
     {#if canManage}
+      <div class="page-menu">
+        <ToolbarMenu
+          label="Каналы мессенджеров"
+          triggerLabel={activeTab.title}
+          triggerIcon={activeTab.icon}
+          items={CHANNEL_TABS.map((item) => ({
+            id: item.code,
+            label: item.title,
+            icon: item.icon,
+            radio: true,
+            checked: item.code === channelTab,
+            title: tabHint(item.code),
+            onclick: () => router.navigate(`/settings/messengers/${item.code}`)
+          }))}
+          menuAlign="end"
+        />
+      </div>
       <Button
         variant="ghost"
         loading={refreshing}
@@ -411,18 +468,17 @@
         <div class="alert" role="alert">{actionError}</div>
       {/if}
 
-      {#each channels as channel (channel.channel)}
-        {@const meta = metaFor(channel.channel)}
-        {@const status = statusOf(channel)}
-        {@const busy = busyAction[channel.channel] ?? ''}
+      {#if activeChannel}
+        {@const status = statusOf(activeChannel)}
+        {@const busy = busyAction[activeChannel.channel] ?? ''}
 
-        {#if drafts[channel.channel]}
-          <article class="card channel" class:is-off={!drafts[channel.channel].enabled}>
+        {#if drafts[activeChannel.channel]}
+          <article class="card channel" class:is-off={!drafts[activeChannel.channel].enabled}>
             <header class="channel-head">
-              <span class="channel-icon"><Icon name={meta.icon} size={20} /></span>
+              <span class="channel-icon"><Icon name={activeTab.icon} size={20} /></span>
               <div class="channel-title">
-                <h2>{meta.title}</h2>
-                <p class="channel-purpose">{meta.purpose}</p>
+                <h2>{activeTab.title}</h2>
+                <p class="channel-purpose">{activeMeta.purpose}</p>
               </div>
               <div class="channel-flags">
                 <span
@@ -432,7 +488,7 @@
                   class:error={status.tone === 'error'}
                   class:idle={status.tone === 'idle'}>{status.text}</span
                 >
-                {#if isDirty(channel)}
+                {#if isDirty(activeChannel)}
                   <span class="dirty">Несохранённые изменения</span>
                 {/if}
               </div>
@@ -441,36 +497,42 @@
             <dl class="facts">
               <div>
                 <dt>Токен</dt>
-                <dd>{channel.has_token ? `Сохранён ${channel.token_masked}` : 'Не сохранён'}</dd>
+                <dd>
+                  {activeChannel.has_token
+                    ? `Сохранён ${activeChannel.token_masked}`
+                    : 'Не сохранён'}
+                </dd>
               </div>
               <div>
                 <dt>Бот</dt>
                 <dd>
-                  {channel.bot_name
-                    ? `${channel.bot_name}${channel.bot_id ? ` · ${channel.bot_id}` : ''}`
+                  {activeChannel.bot_name
+                    ? `${activeChannel.bot_name}${activeChannel.bot_id ? ` · ${activeChannel.bot_id}` : ''}`
                     : 'Не определён'}
                 </dd>
               </div>
               <div>
                 <dt>Проверено</dt>
                 <dd>
-                  {channel.last_check_at ? formatDateTime(channel.last_check_at) : 'Не проверялось'}
+                  {activeChannel.last_check_at
+                    ? formatDateTime(activeChannel.last_check_at)
+                    : 'Не проверялось'}
                 </dd>
               </div>
               <div>
                 <dt>Webhook</dt>
-                <dd>{channel.has_webhook_secret ? 'Секрет создан' : 'Не настроен'}</dd>
+                <dd>{activeChannel.has_webhook_secret ? 'Секрет создан' : 'Не настроен'}</dd>
               </div>
             </dl>
 
-            {#if channel.last_check_error}
+            {#if activeChannel.last_check_error}
               <p class="inline-error">
                 <Icon name="close-circle" size={16} />
-                <span>Последняя проверка: {errorText(channel.last_check_error)}</span>
+                <span>Последняя проверка: {errorText(activeChannel.last_check_error)}</span>
               </p>
             {/if}
 
-            {#if tokenMissing(channel)}
+            {#if tokenMissing(activeChannel)}
               <p class="inline-warn">
                 <Icon name="info" size={16} />
                 <span>Канал включён, но токен не задан — проверка и отправка не пройдут.</span>
@@ -481,20 +543,20 @@
               <section class="group">
                 <h3>Подключение</h3>
                 <label class="switch">
-                  <input type="checkbox" bind:checked={drafts[channel.channel].enabled} />
+                  <input type="checkbox" bind:checked={drafts[activeChannel.channel].enabled} />
                   <span>Канал включён</span>
                 </label>
                 <Input
-                  label={channel.has_token ? 'Новый токен (задан)' : 'Токен бота'}
+                  label={activeChannel.has_token ? 'Новый токен (задан)' : 'Токен бота'}
                   type="password"
                   autocomplete="new-password"
-                  placeholder={channel.has_token
+                  placeholder={activeChannel.has_token
                     ? 'Оставьте пустым, чтобы не менять'
                     : 'Вставьте токен бота'}
-                  bind:value={drafts[channel.channel].token}
+                  bind:value={drafts[activeChannel.channel].token}
                 />
-                {#if meta.tokenHint}
-                  <p class="hint">{meta.tokenHint}</p>
+                {#if activeMeta.tokenHint}
+                  <p class="hint">{activeMeta.tokenHint}</p>
                 {/if}
               </section>
 
@@ -503,17 +565,17 @@
                 <Input
                   label="Публичный HTTPS-адрес"
                   placeholder="https://crm.example.ru/api/v2/webhooks/…"
-                  error={webhookError(channel.channel)}
-                  bind:value={drafts[channel.channel].webhookUrl}
+                  error={webhookError(activeChannel.channel)}
+                  bind:value={drafts[activeChannel.channel].webhookUrl}
                 />
                 {#if publicHttps}
                   <div class="endpoint">
                     <span class="endpoint-label">Адрес этой установки</span>
-                    <code>{webhookEndpoint(channel.channel)}</code>
+                    <code>{webhookEndpoint(activeChannel.channel)}</code>
                     <Button
                       variant="ghost"
                       size="sm"
-                      onclick={() => useOwnEndpoint(channel.channel)}
+                      onclick={() => useOwnEndpoint(activeChannel.channel)}
                     >
                       Подставить
                     </Button>
@@ -534,38 +596,47 @@
               <Button
                 loading={busy === 'save'}
                 disabled={busy !== ''}
-                onclick={() => void saveChannel(channel)}>Сохранить</Button
+                onclick={() => void saveChannel(activeChannel)}>Сохранить</Button
               >
               <Button
                 variant="ghost"
                 loading={busy === 'check'}
                 disabled={busy !== ''}
-                onclick={() => void checkChannel(channel)}>Проверить соединение</Button
+                onclick={() => void checkChannel(activeChannel)}>Проверить соединение</Button
               >
               <Button
                 variant="ghost"
                 loading={busy === 'webhook'}
-                disabled={busy !== '' || !webhookReady(channel.channel)}
-                title={webhookReady(channel.channel) ? undefined : 'Сначала укажите HTTPS-адрес'}
-                onclick={() => void setupWebhook(channel)}>Установить webhook</Button
+                disabled={busy !== '' || !webhookReady(activeChannel.channel)}
+                title={webhookReady(activeChannel.channel)
+                  ? undefined
+                  : 'Сначала укажите HTTPS-адрес'}
+                onclick={() => void setupWebhook(activeChannel)}>Установить webhook</Button
               >
-              {#if channel.has_token}
+              {#if activeChannel.has_token}
                 <span class="spacer"></span>
                 <Button
                   variant="danger"
                   loading={busy === 'delete'}
                   disabled={busy !== ''}
-                  onclick={() => askRemoveToken(channel)}>Удалить токен</Button
+                  onclick={() => askRemoveToken(activeChannel)}>Удалить токен</Button
                 >
               {/if}
             </footer>
           </article>
         {/if}
-      {/each}
-
-      {#if channels.length === 0}
+      {:else if channels.length === 0}
         <div class="card">
-          <p class="hint">Каналы не настроены.</p>
+          <h2>Каналы не настроены</h2>
+          <p class="hint">
+            В таблице <code>messenger_channels</code> нет записей. Примените миграции — MAX и
+            Telegram создаются автоматически.
+          </p>
+        </div>
+      {:else}
+        <div class="card">
+          <h2>Канал не найден</h2>
+          <p class="hint">В настройках нет канала {activeTab.title}. Обновите страницу.</p>
         </div>
       {/if}
     {/if}
@@ -579,9 +650,9 @@
   onclose={() => (removeTarget = null)}
 >
   <p class="hint">
-    Канал {removeTarget ? metaFor(removeTarget.channel).title : ''} будет отключён, а сохранённый
-    токен и секрет webhook удалены. Привязки сотрудников перестанут получать сообщения, пока вы не
-    зададите новый токен.
+    Канал {removeTarget ? tabTitle(removeTarget.channel) : ''} будет отключён, а сохранённый токен и
+    секрет webhook удалены. Привязки сотрудников перестанут получать сообщения, пока вы не зададите
+    новый токен.
   </p>
   <div class="modal-actions">
     <Button variant="ghost" onclick={() => (removeTarget = null)}>Отмена</Button>
@@ -594,6 +665,17 @@
 </Modal>
 
 <style>
+  .page-menu {
+    display: inline-flex;
+    min-width: 0;
+  }
+
+  @media (max-width: 480px) {
+    .page-menu :global(.trigger-label) {
+      display: none;
+    }
+  }
+
   .center {
     display: grid;
     place-items: center;

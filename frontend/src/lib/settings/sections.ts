@@ -47,7 +47,8 @@ const SECTION_CAPABILITIES: Record<SettingsSection, string[]> = {
 /** Подразделы, которые открываются по умолчанию. */
 const SECTION_DEFAULT_SUB: Partial<Record<SettingsSection, string>> = {
   modules: 'requests',
-  mail: 'smtp'
+  mail: 'smtp',
+  messengers: 'max'
 };
 
 export const settingsSections: SettingsSectionDef[] = [
@@ -75,8 +76,8 @@ export const settingsSections: SettingsSectionDef[] = [
     icon: 'send',
     navId: 'settings-messengers',
     path: '/settings/messengers',
-    route: () => '/settings/messengers',
-    defaultRoute: () => '/settings/messengers'
+    route: (sub) => `/settings/messengers/${sub ?? SECTION_DEFAULT_SUB.messengers}`,
+    defaultRoute: () => `/settings/messengers/${SECTION_DEFAULT_SUB.messengers}`
   },
   {
     code: 'docs',

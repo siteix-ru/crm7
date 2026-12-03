@@ -147,13 +147,13 @@ describe('SettingsMessengers actions', () => {
 
   it('tracks a busy action per channel instead of one global flag', () => {
     expect(messengers).toContain('let busyAction = $state<Record<string, ChannelAction');
-    expect(messengers).toContain("busyAction[channel.channel] ?? ''");
+    expect(messengers).toContain("busyAction[activeChannel.channel] ?? ''");
     expect(messengers).not.toContain('let busy = $state(false);');
   });
 
   it('edits a draft and marks unsaved changes', () => {
-    expect(messengers).toContain('bind:checked={drafts[channel.channel].enabled}');
-    expect(messengers).toContain('bind:value={drafts[channel.channel].token}');
+    expect(messengers).toContain('bind:checked={drafts[activeChannel.channel].enabled}');
+    expect(messengers).toContain('bind:value={drafts[activeChannel.channel].token}');
     expect(messengers).toContain('function isDirty(');
     expect(messengers).toContain('Несохранённые изменения');
   });
@@ -185,5 +185,39 @@ describe('Settings shell cards', () => {
   it('gives settings cards a shared container', () => {
     expect(shell).toContain('.settings-body :global(.card)');
     expect(shell).toContain('border-radius: var(--radius-md)');
+  });
+});
+
+describe('SettingsMessengers channel tabs', () => {
+  it('puts the channel picker in the right-side actions region', () => {
+    expect(messengers).toContain('<div class="page-menu">');
+    expect(messengers).toContain('label="Каналы мессенджеров"');
+    expect(messengers).toContain('triggerLabel={activeTab.title}');
+    expect(messengers).toContain('menuAlign="end"');
+  });
+
+  it('switches the channel by URL and keeps the menu in sync', () => {
+    expect(messengers).toContain('router.navigate(`/settings/messengers/${item.code}`)');
+    expect(messengers).toContain('radio: true');
+    expect(messengers).toContain('checked: item.code === channelTab');
+  });
+
+  it('normalizes an unknown channel in the URL', () => {
+    expect(messengers).toContain('router.navigate(`/settings/messengers/${DEFAULT_CHANNEL}`, true)');
+  });
+
+  it('shows one bot per tab', () => {
+    expect(messengers).not.toContain('{#each channels as channel (channel.channel)}');
+    expect(messengers).toContain('channels.find((item) => item.channel === channelTab)');
+  });
+
+  it('marks the active channel in the page badge id', () => {
+    expect(messengers).toContain("settingsBadgeId('messengers', channelTab)");
+  });
+
+  it('collapses the picker label on narrow screens', () => {
+    expect(messengers).toMatch(
+      /@media \(max-width: 480px\)[\s\S]*?\.page-menu :global\(\.trigger-label\) \{\s*display: none;/
+    );
   });
 });

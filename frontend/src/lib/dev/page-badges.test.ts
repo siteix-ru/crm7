@@ -51,6 +51,15 @@ describe('badgeForRoute', () => {
       'SETTINGS-MODULES-MANAGER-ASSIGN'
     );
     expect(settingsBadgeId('mail', 'smtp')).toBe('SETTINGS-MAIL-SMTP');
+    expect(settingsBadgeId('messengers', 'max')).toBe('SETTINGS-MESSENGERS-MAX');
+  });
+
+  it('covers the settings subsections with channel tabs', () => {
+    expect(badgeForRoute('/settings/messengers')?.id).toBe('SETTINGS-MESSENGERS');
+    expect(badgeForRoute('/settings/messengers/max')?.id).toBe('SETTINGS-MESSENGERS-DETAIL');
+    expect(badgeForRoute('/settings/messengers/telegram')?.id).toBe(
+      'SETTINGS-MESSENGERS-DETAIL'
+    );
   });
 
   it('covers every route registered for the app', () => {
