@@ -12,10 +12,18 @@ use App\Messaging\MessengerSettingsService;
 
 final class AdminMessengerController extends ApiController
 {
+    private readonly MessengerSettingsService $settings;
+
+    private readonly ChannelRegistry $registry;
+
     public function __construct(
-        private readonly MessengerSettingsService $settings = new MessengerSettingsService(),
-        private readonly ChannelRegistry $registry = new ChannelRegistry([])
+        ?MessengerSettingsService $settings = null,
+        ?ChannelRegistry $registry = null
     ) {
+        // Реестр по умолчанию обязателен: с пустым списком провайдеров
+        // «Проверить соединение» и «Установить webhook» всегда отвечали ошибкой.
+        $this->settings = $settings ?? new MessengerSettingsService();
+        $this->registry = $registry ?? ChannelRegistry::default();
         parent::__construct();
     }
 

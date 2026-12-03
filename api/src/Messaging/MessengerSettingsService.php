@@ -9,10 +9,16 @@ use App\Support\Crypto;
 
 final class MessengerSettingsService
 {
+    private readonly MessengerSettingsRepository $settings;
+
+    private readonly ChannelRegistry $registry;
+
     public function __construct(
-        private readonly MessengerSettingsRepository $settings = new MessengerSettingsRepository(),
-        private readonly ChannelRegistry $registry = new ChannelRegistry([])
+        ?MessengerSettingsRepository $settings = null,
+        ?ChannelRegistry $registry = null
     ) {
+        $this->settings = $settings ?? new MessengerSettingsRepository();
+        $this->registry = $registry ?? ChannelRegistry::default();
     }
 
     /** Admin-safe view: no token, no secret, only masked presence. */

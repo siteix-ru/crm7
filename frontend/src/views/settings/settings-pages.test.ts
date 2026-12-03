@@ -10,6 +10,10 @@ const editor = readFileSync(
   'utf8'
 );
 const audit = readFileSync(new URL('../AdminAudit.svelte', import.meta.url), 'utf8');
+const shell = readFileSync(
+  new URL('../../lib/components/settings/SettingsShell.svelte', import.meta.url),
+  'utf8'
+);
 
 describe('SettingsMail data loading', () => {
   it('loads data only for the active subsection and caches loaded tabs', () => {
@@ -111,7 +115,7 @@ describe('Settings header controls', () => {
   it('places the messenger refresh button in the right-side actions region', () => {
     expect(messengers).toContain('{#snippet actions()}');
     expect(messengers).not.toContain('{#snippet leading()}');
-    expect(messengers).toContain('onclick={refreshMessengers}');
+    expect(messengers).toContain('onclick={() => void refresh()}');
   });
 
   it('aligns the legal document picker to the right', () => {
@@ -129,5 +133,57 @@ describe('Settings header controls', () => {
     expect(audit).toContain('{#snippet actions()}');
     expect(audit).not.toContain('{#snippet leading()}');
     expect(audit).toContain('<ToolbarMenu');
+  });
+});
+
+describe('SettingsMessengers actions', () => {
+  it('keeps action failures from replacing the channel forms', () => {
+    expect(messengers).toContain("let loadError = $state('');");
+    expect(messengers).toContain("let actionError = $state('');");
+    expect(messengers).toContain('{:else if loadError}');
+    expect(messengers).toContain('{actionError}');
+    expect(messengers).toContain('role="status" aria-live="polite"');
+  });
+
+  it('tracks a busy action per channel instead of one global flag', () => {
+    expect(messengers).toContain('let busyAction = $state<Record<string, ChannelAction');
+    expect(messengers).toContain("busyAction[channel.channel] ?? ''");
+    expect(messengers).not.toContain('let busy = $state(false);');
+  });
+
+  it('edits a draft and marks unsaved changes', () => {
+    expect(messengers).toContain('bind:checked={drafts[channel.channel].enabled}');
+    expect(messengers).toContain('bind:value={drafts[channel.channel].token}');
+    expect(messengers).toContain('function isDirty(');
+    expect(messengers).toContain('Несохранённые изменения');
+  });
+
+  it('requires an HTTPS webhook address and suggests the local endpoint', () => {
+    expect(messengers).toContain("url.startsWith('https://')");
+    expect(messengers).toContain('function webhookEndpoint(');
+    expect(messengers).toContain('useOwnEndpoint');
+  });
+
+  it('confirms token removal in a modal instead of window.confirm', () => {
+    expect(messengers).toContain('<Modal');
+    expect(messengers).not.toContain('window.confirm');
+  });
+
+  it('translates stored provider error codes', () => {
+    expect(messengers).toContain('const ERROR_TEXT');
+    expect(messengers).toContain('token_missing');
+    expect(messengers).toContain('function errorText(');
+  });
+
+  it('shows channel facts instead of one run-on sentence', () => {
+    expect(messengers).toContain('<dl class="facts">');
+    expect(messengers).not.toContain('Токен: {channel.has_token');
+  });
+});
+
+describe('Settings shell cards', () => {
+  it('gives settings cards a shared container', () => {
+    expect(shell).toContain('.settings-body :global(.card)');
+    expect(shell).toContain('border-radius: var(--radius-md)');
   });
 });
