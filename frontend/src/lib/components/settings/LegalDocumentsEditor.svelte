@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { ApiError } from '../../api/client';
   import { listLegalDocuments, saveLegalDocument, type LegalDocument } from '../../api/legal';
   import Button from '../ui/Button.svelte';
@@ -33,12 +34,8 @@
     }
   }
 
-  // Вызывается родителем при монтировании
-  // eslint-disable-next-line @typescript-eslint/no-empty-function
-  let onMountCallback = $state<() => void>(() => {});
-
-  $effect(() => {
-    onMountCallback();
+  onMount(() => {
+    void loadDocs();
   });
 
   function selectDoc(document: LegalDocument): void {
@@ -79,12 +76,15 @@
 {:else if docsError}
   <div class="alert" role="alert">{docsError}</div>
 {:else}
-  <ToolbarMenu
-    label="Выбор документа"
-    triggerLabel={docs.find((d) => d.code === docCode)?.title ?? 'Документ'}
-    triggerIcon="requests"
-    items={docMenuItems}
-  />
+  <div class="doc-menu">
+    <ToolbarMenu
+      label="Выбор документа"
+      triggerLabel={docs.find((d) => d.code === docCode)?.title ?? 'Документ'}
+      triggerIcon="requests"
+      items={docMenuItems}
+      menuAlign="end"
+    />
+  </div>
 
   {#if docCode}
     <div class="card form">
@@ -110,6 +110,17 @@
 {/if}
 
 <style>
+  .doc-menu {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  @media (max-width: 480px) {
+    .doc-menu :global(.trigger-label) {
+      display: none;
+    }
+  }
+
   .center {
     display: grid;
     place-items: center;

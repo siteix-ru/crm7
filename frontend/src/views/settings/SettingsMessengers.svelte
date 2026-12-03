@@ -123,7 +123,7 @@
   description="Настройка каналов MAX и Telegram"
   actionsLabel="Действия"
 >
-  {#snippet leading()}
+  {#snippet actions()}
     {#if canManageMessengers}
       <Button variant="ghost" loading={busy} onclick={refreshMessengers}>
         <Icon name="refresh" size={16} />

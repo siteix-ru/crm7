@@ -4,6 +4,12 @@ import { describe, expect, it } from 'vitest';
 
 const mail = readFileSync(new URL('./SettingsMail.svelte', import.meta.url), 'utf8');
 const modules = readFileSync(new URL('./SettingsModules.svelte', import.meta.url), 'utf8');
+const messengers = readFileSync(new URL('./SettingsMessengers.svelte', import.meta.url), 'utf8');
+const editor = readFileSync(
+  new URL('../../lib/components/settings/LegalDocumentsEditor.svelte', import.meta.url),
+  'utf8'
+);
+const audit = readFileSync(new URL('../AdminAudit.svelte', import.meta.url), 'utf8');
 
 describe('SettingsMail data loading', () => {
   it('loads data only for the active subsection and caches loaded tabs', () => {
@@ -48,5 +54,44 @@ describe('SettingsModules routing', () => {
     expect(modules).toMatch(
       /@media \(max-width: 480px\)[\s\S]*?\.page-menu :global\(\.trigger-label\) \{\s*display: none;/
     );
+  });
+});
+
+describe('Settings header controls', () => {
+  it('places the mail section picker in the right-side actions region', () => {
+    expect(mail).toContain('{#snippet actions()}');
+    expect(mail).not.toContain('{#snippet leading()}');
+    expect(mail).toContain('<div class="page-menu">');
+    expect(mail).toContain('triggerLabel="Разделы"');
+    expect(mail).toContain('menuAlign="end"');
+  });
+
+  it('collapses the mail picker label on narrow screens', () => {
+    expect(mail).toMatch(
+      /@media \(max-width: 480px\)[\s\S]*?\.page-menu :global\(\.trigger-label\) \{\s*display: none;/
+    );
+  });
+
+  it('places the messenger refresh button in the right-side actions region', () => {
+    expect(messengers).toContain('{#snippet actions()}');
+    expect(messengers).not.toContain('{#snippet leading()}');
+    expect(messengers).toContain('onclick={refreshMessengers}');
+  });
+
+  it('aligns the legal document picker to the right', () => {
+    expect(editor).toContain('<div class="doc-menu">');
+    expect(editor).toContain('justify-content: flex-end');
+    expect(editor).toContain('menuAlign="end"');
+    expect(editor).toContain('void loadDocs();');
+    expect(editor).not.toContain('onMountCallback');
+    expect(editor).toMatch(
+      /@media \(max-width: 480px\)[\s\S]*?\.doc-menu :global\(\.trigger-label\) \{\s*display: none;/
+    );
+  });
+
+  it('keeps the audit menu in the right-side actions region', () => {
+    expect(audit).toContain('{#snippet actions()}');
+    expect(audit).not.toContain('{#snippet leading()}');
+    expect(audit).toContain('<ToolbarMenu');
   });
 });

@@ -378,21 +378,24 @@
   description={activeMailTab?.title}
   actionsLabel="Разделы почты"
 >
-  {#snippet leading()}
+  {#snippet actions()}
     {#if visibleMailTabs.length > 1}
-      <ToolbarMenu
-        label="Разделы почты"
-        triggerLabel={activeMailTab?.title ?? 'Разделы'}
-        triggerIcon="mail"
-        items={visibleMailTabs.map((item) => ({
-          id: item.code,
-          label: item.title,
-          icon: item.icon,
-          radio: true,
-          checked: item.code === mailTab,
-          onclick: () => router.navigate(`/settings/mail/${item.code}`)
-        }))}
-      />
+      <div class="page-menu">
+        <ToolbarMenu
+          label="Разделы почты"
+          triggerLabel="Разделы"
+          triggerIcon="mail"
+          items={visibleMailTabs.map((item) => ({
+            id: item.code,
+            label: item.title,
+            icon: item.icon,
+            radio: true,
+            checked: item.code === mailTab,
+            onclick: () => router.navigate(`/settings/mail/${item.code}`)
+          }))}
+          menuAlign="end"
+        />
+      </div>
     {/if}
   {/snippet}
 
@@ -672,6 +675,17 @@
 </SettingsShell>
 
 <style>
+  .page-menu {
+    display: inline-flex;
+    min-width: 0;
+  }
+
+  @media (max-width: 480px) {
+    .page-menu :global(.trigger-label) {
+      display: none;
+    }
+  }
+
   .center {
     display: grid;
     place-items: center;
