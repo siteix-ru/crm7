@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import { ApiError } from '../../lib/api/client';
+  import { Sequence } from '../../lib/async-sequence';
   import {
     clearQueue,
     getEmailSettings,
@@ -75,6 +76,8 @@
   let notice = $state('');
   let busy = $state(false);
   let queueBusy = $state(false);
+  let loadedTabs = $state<MailTab[]>([]);
+  const loadSequence = new Sequence();
 
   let password = $state('');
   let portInput = $state('465');
@@ -94,49 +97,85 @@
   let scheduleExtra = $state('');
   let scheduleActive = $state(true);
 
-  // Загрузка данных для активного подтаба
-  onMount(() => {
-    void loadDataForTab();
+  // Каждый подраздел грузит только свои данные и только один раз.
+  // untrack нужен, чтобы Effect следил лишь за active tab, а не за самими данными.
+  $effect(() => {
+    const tab = mailTab;
+    void loadDataForTab(tab);
   });
 
-  async function loadDataForTab(): Promise<void> {
+  async function loadDataForTab(tab: MailTab): Promise<void> {
+    const enabled = untrack(() => mailEnabled);
+    const canSmtp = untrack(() => canManageMail);
+    const canSend = untrack(() => canManageMailSend);
+    const alreadyLoaded = untrack(() => loadedTabs.includes(tab));
+
+    if (!enabled || alreadyLoaded || (tab === 'smtp' ? !canSmtp : !canSend)) {
+      return;
+    }
+
+    const token = loadSequence.next();
     loading = true;
     error = '';
 
     try {
-      if (canManageMail && mailEnabled) {
+      if (tab === 'smtp') {
         settings = await getEmailSettings();
         portInput = String(settings.port);
-      } else {
-        settings = null;
-      }
-
-      if (canManageMailSend && mailEnabled) {
+      } else if (tab === 'templates') {
         templates = await listTemplates();
-        queue = await listQueue();
-        schedules = await listSchedules();
-        managers = (await listManagers()).items;
-
         if (templates.length > 0) {
           selectTemplate(templates[0]);
         }
-      } else {
-        templates = [];
-        queue = [];
-        schedules = [];
-        managers = [];
+      } else if (tab === 'schedules') {
+        schedules = await listSchedules();
+        managers = (await listManagers()).items;
+      } else if (tab === 'queue') {
+        queue = await listQueue();
       }
+
+      if (!loadSequence.isCurrent(token)) {
+        return;
+      }
+
+      const currentTabs = untrack(() => loadedTabs);
+      loadedTabs = [...currentTabs, tab];
     } catch (cause) {
-      error = cause instanceof ApiError ? cause.message : 'Не удалось загрузить настройки';
+      if (loadSequence.isCurrent(token)) {
+        error = cause instanceof ApiError ? cause.message : 'Не удалось загрузить настройки';
+      }
     } finally {
-      loading = false;
+      if (loadSequence.isCurrent(token)) {
+        loading = false;
+      }
     }
   }
 
-  // Перезагрузка при смене таба
+  // Почта отключена — старые данные и кэш больше неактуальны.
   $effect(() => {
-    mailTab; // подписка на изменение
-    void loadDataForTab();
+    if (mailEnabled) {
+      return;
+    }
+
+    loadedTabs = [];
+    settings = null;
+    templates = [];
+    queue = [];
+    schedules = [];
+    managers = [];
+  });
+
+  // Невалидный подраздел в URL ведёт на первый доступный.
+  $effect(() => {
+    if (!router.current.path.startsWith('/settings/mail/') || visibleMailTabs.length === 0) {
+      return;
+    }
+
+    if (visibleMailTabs.some((item) => item.code === settingsRoute.sub)) {
+      return;
+    }
+
+    router.navigate(`/settings/mail/${visibleMailTabs[0].code}`, true);
   });
 
   function selectTemplate(template: EmailTemplate): void {

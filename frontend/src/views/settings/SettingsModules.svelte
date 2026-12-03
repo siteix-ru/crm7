@@ -74,6 +74,23 @@
     void loadModuleItems();
   });
 
+  // Невалидный код модуля в URL заменяем на первый доступный.
+  $effect(() => {
+    if (!router.current.path.startsWith('/settings/modules/')) {
+      return;
+    }
+
+    if (modulesLoading || moduleItems.length === 0) {
+      return;
+    }
+
+    if (moduleItems.some((module) => module.code === settingsRoute.sub)) {
+      return;
+    }
+
+    router.navigate(`/settings/modules/${encodeURIComponent(moduleItems[0].code)}`, true);
+  });
+
   async function loadModuleItems(force = false): Promise<void> {
     if (modulesLoading) {
       return;
