@@ -85,7 +85,6 @@
   /** Действие выполняется отдельно для каждого канала: проверка MAX не блокирует Telegram. */
   let busyAction = $state<Record<string, ChannelAction | ''>>({});
   let loading = $state(true);
-  let refreshing = $state(false);
   let loadError = $state('');
   let actionError = $state('');
   let notice = $state('');
@@ -112,8 +111,6 @@
   const activeMeta = $derived(metaFor(channelTab));
 
   const pageBadgeId = $derived(settingsBadgeId('messengers', channelTab));
-
-  const anyBusy = $derived(Object.values(busyAction).some((value) => value !== ''));
 
   const description = $derived(`${activeTab.title}: токен бота, проверка связи и webhook`);
 
@@ -314,25 +311,6 @@
     }
   }
 
-  async function refresh(): Promise<void> {
-    if (refreshing || anyBusy) {
-      return;
-    }
-
-    refreshing = true;
-    actionError = '';
-    notice = '';
-
-    try {
-      setChannels((await listMessengerChannels()).items, false);
-      notice = 'Состояние каналов обновлено';
-    } catch (cause) {
-      actionError = cause instanceof ApiError ? cause.message : 'Не удалось обновить каналы';
-    } finally {
-      refreshing = false;
-    }
-  }
-
   async function saveChannel(item: MessengerChannelSettings): Promise<void> {
     const draft = drafts[item.channel];
     if (!draft) {
@@ -422,15 +400,6 @@
           menuAlign="end"
         />
       </div>
-      <Button
-        variant="ghost"
-        loading={refreshing}
-        disabled={anyBusy}
-        onclick={() => void refresh()}
-      >
-        <Icon name="refresh" size={16} />
-        Обновить
-      </Button>
     {/if}
   {/snippet}
 

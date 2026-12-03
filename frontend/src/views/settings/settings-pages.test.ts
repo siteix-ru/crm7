@@ -112,10 +112,13 @@ describe('Settings header controls', () => {
     );
   });
 
-  it('places the messenger refresh button in the right-side actions region', () => {
+  it('keeps a single control in the messenger header', () => {
     expect(messengers).toContain('{#snippet actions()}');
     expect(messengers).not.toContain('{#snippet leading()}');
-    expect(messengers).toContain('onclick={() => void refresh()}');
+    expect(messengers).toContain('<div class="page-menu">');
+    // Данные канала и так перечитываются после каждого действия — отдельная кнопка не нужна.
+    expect(messengers).not.toContain('onclick={() => void refresh()}');
+    expect(messengers).not.toContain('Обновить');
   });
 
   it('aligns the legal document picker to the right', () => {
