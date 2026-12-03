@@ -30,6 +30,42 @@ describe('SettingsMail data loading', () => {
   it('normalizes an invalid subsection in the URL', () => {
     expect(mail).toContain('router.navigate(`/settings/mail/${visibleMailTabs[0].code}`, true)');
   });
+
+  it('shows action results without replacing the form', () => {
+    expect(mail).toContain('let loadError = $state(\'\');');
+    expect(mail).toContain('let actionError = $state(\'\');');
+    expect(mail).toContain('{:else if loadError}');
+    expect(mail).toContain('role="status" aria-live="polite"');
+    expect(mail).toContain('{actionError}');
+    expect(mail).toContain('function retryLoad()');
+  });
+
+  it('marks unsaved changes in the editor', () => {
+    expect(mail).toContain('const smtpDirty = $derived(');
+    expect(mail).toContain('const templateDirty = $derived(');
+    expect(mail).toContain('const scheduleDirty = $derived(');
+    expect(mail).toContain('Несохранённые изменения');
+  });
+
+  it('uses a project multiselect for schedule recipients', () => {
+    expect(mail).toContain('import MultiSelect from');
+    expect(mail).toContain('<MultiSelect');
+    expect(mail).not.toContain('<select multiple');
+  });
+
+  it('keeps the schedule form in a modal', () => {
+    expect(mail).toContain('import Modal from');
+    expect(mail).toContain('<Modal');
+    expect(mail).toContain('scheduleModalOpen');
+  });
+
+  it('offers queue refresh, filters and adaptive rows', () => {
+    expect(mail).toContain('async function refreshQueue()');
+    expect(mail).toContain('type QueueFilter =');
+    expect(mail).toContain('class="filters"');
+    expect(mail).toContain('copyQueueError');
+    expect(mail).toMatch(/@media \(max-width: 480px\)[\s\S]*?\.queue-row \{\s*grid-template-columns: 1fr;/);
+  });
 });
 
 describe('SettingsModules routing', () => {
@@ -62,7 +98,7 @@ describe('Settings header controls', () => {
     expect(mail).toContain('{#snippet actions()}');
     expect(mail).not.toContain('{#snippet leading()}');
     expect(mail).toContain('<div class="page-menu">');
-    expect(mail).toContain('triggerLabel="Разделы"');
+    expect(mail).toContain("triggerLabel={activeMailTab?.title ?? 'Разделы'}");
     expect(mail).toContain('menuAlign="end"');
   });
 
