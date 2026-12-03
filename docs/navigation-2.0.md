@@ -21,7 +21,7 @@
 - **Compact** — режим по умолчанию на всех desktop/tablet ширинах: логотип CRM7, иконки основных блоков, tooltip по наведению и фокусу, раскрытие логотипа по наведению и Flyout по клику на блок.
 - **Expanded** — раскрытое дерево навигации с названиями блоков, независимыми accordion, вложенными разделами и страницами; доступно по ручному переключению при viewport ≥768 px.
 - **Topbar** сохраняет Chat, Notifications, Cart и Profile с бейджами; поиск вынесен в Expanded Rail и отдельную навигационную поисковую модалку, а не в Topbar.
-- **Bottom Navigation** на телефоне сохраняется как единственная мобильная система меню и получает состав из того же `visibleNav`.
+- **Bottom Navigation** на телефоне сохраняется как единственная мобильная система меню и получает состав из того же `visibleNav`. Порядок групп единый: Работа → Склад → Аналитика → Организация → Система; в шапке меню «Ещё» показываются логотип и `appTitle`.
 - Всё строится на **едином Navigation Registry**, который генерируется backend и отражает реальные права/модули.
 - Phase 0 и Phase 1 реализованы локально. Далее: Phase 2 — Tree Navigation, независимые accordion, Context Preservation и навигационная поисковая модалка; Phase 3 — Command Palette `⌘/Ctrl+K` и Recently visited; Phase 4 — polish и персонализация.
 - Навигационная поисковая модалка и Command Palette — разные слои: первая ищет только доступные разделы и страницы, вторая — сущности и безопасные команды. Не допускаются два конкурирующих поисковых входа.
@@ -484,7 +484,7 @@ interface NavNode {
 | Склад | Импорт остатков из 1С | `#/stocks/import` | module.stock_edit + `stocks.import` | — | Rail | drawer |
 | Склад | Справочники | `#/stocks/groups|price-types` | `settings.manage` + module.stock_edit | — | flyout | drawer |
 | Аналитика | Отчёты | `#/reports` | `reports.view.all` | — | Rail | bottom |
-| Аналитика | Мои отчёты | `#/my-reports` | `reports.view.own` | — | Rail | bottom |
+| Аналитика | Мои отчёты | `#/my-reports` | `reports.view.own` | — | Rail | drawer (в «Ещё»: нижняя панель ограничена четырьмя разделами) |
 | Организация | Сотрудники | `#/staff` | `users.manage` | — | Rail | drawer |
 | Организация | Замещения | `#/substitutions` | `requests.view.all`, module.substitutions | — | child | drawer |
 | Система | Настройки | `#/settings/*` | settings/mail/messengers.manage | — | Rail footer | drawer |

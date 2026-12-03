@@ -5,6 +5,7 @@
   import { unreadCount } from '../../api/notifications';
   import { config } from '../../config';
   import Icon from '../ui/Icon.svelte';
+  import Logo from '../ui/Logo.svelte';
   import AppRail from './AppRail.svelte';
   import QuickActions from './QuickActions.svelte';
   import CommandPalette from './CommandPalette.svelte';
@@ -20,6 +21,7 @@
   import { router } from '../../router.svelte';
   import { allowedRoutesFromNav } from '../../navigation-context';
   import { quickActions } from '../../quick-actions';
+  import { NAV_GROUP_ORDER, NAV_GROUP_TITLES } from './nav-search';
 
   interface Props {
     children?: Snippet;
@@ -151,6 +153,7 @@
     path: string;
     label: string;
     icon: string;
+    group: string;
     active: boolean;
     badge: number;
     topbar: boolean;
@@ -163,31 +166,57 @@
       path: base,
       label: node.label,
       icon: node.iconId,
+      group: node.group,
       active: path === base || path.startsWith(`${base}/`),
       badge: channelCount(node),
       topbar: node.presentation.topbar
     };
   }
 
+  function groupRank(code: string): number {
+    const index = NAV_GROUP_ORDER.indexOf(code);
+    return index === -1 ? NAV_GROUP_ORDER.length : index;
+  }
+
   /*
-   * Мобильная навигация — второе представление того же visibleNav:
-   * до 4 нижних разделов и «Ещё» для остальных доступных узлов.
+   * Мобильная навигация — второе представление того же visibleNav.
+   * Порядок групп берётся из общего дерева (Rail/Palette), а не из алфавита:
+   * Заявки и Клиенты идут раньше Отчётов и системных разделов.
    */
   const mobileNodes = $derived(
     appSettings.visibleNav
       .filter((node) => node.presentation.bottom || node.presentation.drawer)
       .slice()
-      .sort((a, b) => a.order - b.order)
+      .sort((a, b) => groupRank(a.group) - groupRank(b.group) || a.group.localeCompare(b.group, 'ru') || a.order - b.order)
   );
 
   const mobileNavItems = $derived(mobileNodes.filter((node) => node.presentation.bottom).slice(0, 4).map(toMobileItem));
-  const primaryNavItems = $derived(mobileNavItems.slice(0, 4));
+  const primaryNavItems = $derived(mobileNavItems);
 
+  const bottomPaths = $derived(new Set(mobileNavItems.map((item) => item.path)));
+
+  // Раздел с флагом bottom, но не попавший в четвёрку, остаётся в меню «Ещё».
   const overflowNavItems = $derived(
-    mobileNodes.filter((node) => !node.presentation.bottom).map(toMobileItem)
+    mobileNodes.filter((node) => !bottomPaths.has(node.route.replace(/^#/, ''))).map(toMobileItem)
   );
   const sectionItems = $derived(overflowNavItems.filter((item) => !item.topbar));
   const mobileServiceItems = $derived(overflowNavItems.filter((item) => item.topbar));
+  const mobileSections = $derived.by(() => {
+    const codes = [...NAV_GROUP_ORDER];
+    for (const item of sectionItems) {
+      if (!codes.includes(item.group)) {
+        codes.push(item.group);
+      }
+    }
+
+    return codes
+      .map((code) => ({
+        code,
+        title: NAV_GROUP_TITLES[code] ?? code,
+        items: sectionItems.filter((item) => item.group === code)
+      }))
+      .filter((section) => section.items.length > 0);
+  });
   const overflowActive = $derived(overflowNavItems.some((item) => item.active));
 
   const moreBadge = $derived(overflowNavItems.reduce((sum, item) => sum + item.badge, 0));
@@ -417,7 +446,15 @@
       bind:this={mobileMenuEl}
     >
       <div class="mobile-menu-head">
-        <span>Ещё</span>
+        <div class="mobile-menu-brand">
+          <Logo size={28} />
+          <span class="mobile-menu-brand-copy">
+            <span class="mobile-menu-brand-title">{appSettings.appTitle}</span>
+            {#if appSettings.appDescription}
+              <span class="mobile-menu-brand-sub">{appSettings.appDescription}</span>
+            {/if}
+          </span>
+        </div>
         <button
           type="button"
           class="mobile-menu-close"
@@ -435,6 +472,22 @@
             <QuickActions inline onNavigate={closeMobileMenu} />
           </section>
         {/if}
+        {#each mobileSections as section (section.code)}
+          <nav class="mobile-menu-group" aria-label={section.title}>
+            <p class="mobile-menu-title">{section.title}</p>
+            {#each section.items as item (item.path)}
+              <a
+                href={`#${item.path}`}
+                class:active={item.active}
+                aria-current={item.active ? 'page' : undefined}
+                onclick={closeMobileMenu}
+              >
+                <Icon name={item.icon} size={18} />
+                <span>{item.label}</span>
+              </a>
+            {/each}
+          </nav>
+        {/each}
         <section class="mobile-menu-group" aria-label="Отображение">
           <p class="mobile-menu-title">Отображение</p>
           <button
@@ -456,22 +509,6 @@
             <span>{theme.dark ? 'Светлая тема' : 'Тёмная тема'}</span>
           </button>
         </section>
-        {#if sectionItems.length > 0}
-          <nav class="mobile-menu-group" aria-label="Дополнительные разделы">
-            <p class="mobile-menu-title">Разделы</p>
-            {#each sectionItems as item (item.path)}
-              <a
-                href={`#${item.path}`}
-                class:active={item.active}
-                aria-current={item.active ? 'page' : undefined}
-                onclick={closeMobileMenu}
-              >
-                <Icon name={item.icon} size={18} />
-                <span>{item.label}</span>
-              </a>
-            {/each}
-          </nav>
-        {/if}
         <nav class="mobile-menu-group" aria-label="Сервис">
           <p class="mobile-menu-title">Сервис</p>
           {#each mobileServiceItems as item (item.path)}
@@ -708,11 +745,46 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: var(--space-3);
     padding: 0 var(--space-4) var(--space-2);
     font-weight: 600;
   }
 
+  .mobile-menu-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .mobile-menu-brand-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .mobile-menu-brand-title {
+    overflow: hidden;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-menu-brand-sub {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .mobile-menu-close {
+    flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -749,6 +821,12 @@
 
   .mobile-menu-group:first-child .mobile-menu-title {
     margin-top: 0;
+  }
+
+  .mobile-menu-group + .mobile-menu-group {
+    margin-top: var(--space-1);
+    padding-top: var(--space-1);
+    border-top: 1px solid var(--border-secondary);
   }
 
   .mobile-density {

@@ -26,7 +26,7 @@ export const NAV_GROUP_TITLES: Record<string, string> = {
   system: 'Система'
 };
 
-const NAV_GROUP_ORDER = ['work', 'stock', 'analytics', 'org', 'system'];
+export const NAV_GROUP_ORDER = ['work', 'stock', 'analytics', 'org', 'system'];
 
 /** Единственный способ построить дерево блоков из visibleNav (Rail и Palette). */
 export function sectionsFromNav(nodes: NavNode[]): SearchSection[] {

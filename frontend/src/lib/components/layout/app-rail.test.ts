@@ -3,6 +3,7 @@ import rail from './AppRail.svelte?raw';
 import shell from './AppShell.svelte?raw';
 import store from '../../stores/app-settings.svelte.ts?raw';
 import icons from '../ui/Icon.svelte?raw';
+import logo from '../ui/Logo.svelte?raw';
 
 describe('Navigation 2.0 Phase 2A tree rail', () => {
   it('renders the rail from visibleNav, not from a second frontend list', () => {
@@ -138,5 +139,31 @@ describe('Navigation 2.0 Phase 2A tree rail', () => {
     expect(rail).toContain('@media (prefers-reduced-motion: reduce)');
     expect(rail).toContain('overscroll-behavior: contain');
     expect(shell).toContain('transition: margin-left 0.18s ease');
+  });
+
+  it('orders mobile navigation with the shared group order', () => {
+    expect(shell).toContain('NAV_GROUP_ORDER, NAV_GROUP_TITLES');
+    expect(shell).toContain('groupRank(a.group) - groupRank(b.group)');
+    expect(shell).toContain('const codes = [...NAV_GROUP_ORDER];');
+    expect(shell).not.toContain('Дополнительные разделы');
+  });
+
+  it('keeps bottom-only overflow sections reachable from the menu', () => {
+    expect(shell).toContain('const bottomPaths = $derived(');
+    expect(shell).toContain('!bottomPaths.has(node.route.replace(/^#/, \'\'))');
+    expect(shell).toContain('{#each mobileSections as section (section.code)}');
+  });
+
+  it('shows the logo and application title in the mobile menu header', () => {
+    expect(shell).toContain("import Logo from '../ui/Logo.svelte';");
+    expect(shell).toContain('<Logo size={28} />');
+    expect(shell).toContain('{appSettings.appTitle}');
+    expect(shell).toContain('class="mobile-menu-brand"');
+  });
+
+  it('gives every logo instance its own gradient id', () => {
+    expect(logo).toContain('let nextLogoId = 0;');
+    expect(logo).toContain('const gradientId = `crm-logo-gradient-${++nextLogoId}`;');
+    expect(logo).toContain('fill={`url(#${gradientId})`}');
   });
 });
