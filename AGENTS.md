@@ -172,6 +172,7 @@ CI (GitHub Actions) гоняет `php -l`, `svelte-check`, `vitest`, `vite build
 - [`docs/wave5-cleanup-plan.md`](docs/wave5-cleanup-plan.md) — волна 5: удаление legacy-стилей `.page-hero`, обновление тестов и итоги миграции шапок.
 - [`docs/settings-modules-requests-header-plan.md`](docs/settings-modules-requests-header-plan.md) — план переделки страницы `/settings/modules/requests` на `PageToolbar` + одно `ToolbarMenu`, карточки параметров/доступа и чипсы ролей.
 - [`docs/settings-split-pages-plan.md`](docs/settings-split-pages-plan.md) — план разделения `/settings` на шесть самостоятельных страниц (`SettingsModules`, `SettingsMail`, `SettingsMessengers`, `SettingsDocs`, `SettingsDatabase`, `SettingsUpdates`) с общим `SettingsShell` и реестром разделов (выполнено).
+- [`docs/settings-updates-improvements-plan.md`](docs/settings-updates-improvements-plan.md) — план улучшения страницы «Обновления» (`SETTINGS-UPDATES`): обратная связь без молчаливых ошибок, статус в шапке, цепочка версий, модалка запуска вместо `window.confirm`, журнал обновления (подготовлен, к реализации не приступали).
 - [`docs/legacy-headers-migration-plan.md`](docs/legacy-headers-migration-plan.md) — реестр legacy-шапок и волны их переделки на эталонный каркас (все 5 волн завершены).
 - [`docs/reference-requests.md`](docs/reference-requests.md) — эталон раздела «Заявки» (REQ-LIST + REQ-CARD + модалки): контракты, антипаттерны и чек-лист приёмки для следующих разделов.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — процесс, ветки, PR, правила.
