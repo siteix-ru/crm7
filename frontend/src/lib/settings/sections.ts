@@ -85,7 +85,7 @@ export const settingsSections: SettingsSectionDef[] = [
     icon: 'requests',
     navId: 'settings-docs',
     path: '/settings/docs',
-    route: () => '/settings/docs',
+    route: (sub) => (sub ? `/settings/docs/${encodeURIComponent(sub)}` : '/settings/docs'),
     defaultRoute: () => '/settings/docs'
   },
   {

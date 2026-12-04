@@ -7,6 +7,7 @@ const modules = readFileSync(new URL('./SettingsModules.svelte', import.meta.url
 const messengers = readFileSync(new URL('./SettingsMessengers.svelte', import.meta.url), 'utf8');
 const updates = readFileSync(new URL('./SettingsUpdates.svelte', import.meta.url), 'utf8');
 const database = readFileSync(new URL('./SettingsDatabase.svelte', import.meta.url), 'utf8');
+const docsPage = readFileSync(new URL('./SettingsDocs.svelte', import.meta.url), 'utf8');
 const editor = readFileSync(
   new URL('../../lib/components/settings/LegalDocumentsEditor.svelte', import.meta.url),
   'utf8'
@@ -321,5 +322,44 @@ describe('SettingsDatabase visual feedback', () => {
     expect(database).toContain('@media (max-width: 720px)');
     expect(database).toContain('.grid.two');
     expect(database).toContain('grid-template-columns: 1fr');
+  });
+});
+
+describe('SettingsDocs document picker', () => {
+  it('places the document picker in the header actions region', () => {
+    expect(docsPage).toContain('{#snippet actions()}');
+    expect(docsPage).not.toContain('{#snippet leading()}');
+    expect(docsPage).toContain('<div class="page-menu">');
+    expect(docsPage).toContain('triggerLabel={selectedDoc?.title ?? \'Документы\'}');
+    expect(docsPage).toContain('menuAlign="end"');
+  });
+
+  it('reflects the selected document in the URL and page badge', () => {
+    expect(docsPage).toContain('router.navigate(`/settings/docs/${encodeURIComponent(document.code)}`)');
+    expect(docsPage).toContain("settingsBadgeId('docs', selectedDoc?.code ?? routeSub)");
+    expect(docsPage).toContain('parts[2] ? decodeURIComponent(parts[2]) : \'\'');
+  });
+
+  it('hands document state to the editor instead of duplicating the form', () => {
+    expect(docsPage).toContain(
+      '<LegalDocumentsEditor items={docs} value={selectedDoc} onSaved={handleSaved} />'
+    );
+    expect(editor).toContain('const external = $derived(items !== undefined);');
+    expect(editor).toContain('{#if !external}');
+    expect(editor).not.toContain('onMountCallback');
+  });
+
+  it('shows unsaved changes and unresolved placeholders in the form', () => {
+    expect(editor).toContain('const isDirty = $derived(');
+    expect(editor).toContain('Несохранённые изменения');
+    expect(editor).toContain('Есть реквизиты');
+    expect(editor).toContain('disabled={!isDirty}');
+    expect(editor).toContain('role="status" aria-live="polite"');
+  });
+
+  it('collapses the header picker label on narrow screens', () => {
+    expect(docsPage).toMatch(
+      /@media \(max-width: 480px\)[\s\S]*?\.page-menu :global\(\.trigger-label\) \{\s*display: none;/
+    );
   });
 });
