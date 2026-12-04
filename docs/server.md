@@ -62,12 +62,12 @@ ssh crm7-server "cd /srv/projects/crm7-test && docker compose logs --tail=100 ph
 | crm7 | `siteix-ru/crm7` (`master`) | `C:\AI_Proects\crm7` |
 | GlowCRM | `siteix-ru/glowcrm` | `C:\AI_Proects\GlowCRM` |
 
-## Версии стендов crm7 (на 03 декабря 2026)
+## Версии стендов crm7 (на 04 декабря 2026)
 
 | Стенд | `CRM7_VERSION` в `.env` | Образ в контейнерах |
 | --- | --- | --- |
 | `crm7-k` | `1.8.17` | `crm7-app/web:1.8.17` (= `sha-372d6b3`) |
-| `crm7-test` | `sha-8576b9a` | `ghcr.io/siteix-ru/crm7-app:sha-8576b9a`, `ghcr.io/siteix-ru/crm7-web:sha-8576b9a` |
+| `crm7-test` | `sha-5746793` | `ghcr.io/siteix-ru/crm7-app:sha-5746793`, `ghcr.io/siteix-ru/crm7-web:sha-5746793` |
 | `crm7-demo` | `1.8.17` | `crm7-app/web:1.8.17` (те же digest) |
 
 Версия в таблице — это `CRM7_VERSION` в `.env` стенда, а не HEAD репозитория.
@@ -76,22 +76,36 @@ ssh crm7-server "cd /srv/projects/crm7-test && docker compose logs --tail=100 ph
 или `frontend/src/`, нужен новый тег; если только в `docs/` и `*.test.ts` — можно оставить
 текущий.
 
-`crm7-test` обновлён 03 декабря 2026 до `sha-8576b9a` (последняя версия дня):
-`npm --prefix frontend run build`, затем
-`build_images.py --skip-build --push --server root@172.30.173.240:22 --tag sha-8576b9a`
-и `release_crm7.py --env test --tag sha-8576b9a --server root@172.30.173.240:22`.
-По сравнению с `sha-4e35e8f`: выпадающие меню «Модулей», «Почты» и «Документов»
-перенесены в правую зону шапки; на ширине ≤480px подписи триггеров скрываются,
-остаётся компактная иконка. Кнопка «Обновить» в «Мессенджерах» тоже перенесена
-вправо. В `LegalDocumentsEditor` добавлен вызов `loadDocs()` при монтировании —
-страница «Документы» больше не висит на спиннере. «База данных», «Обновления»,
-«Журнал аудита» и «О программе» уже соответствовали правилу и не менялись.
-Обновлены исходные тесты `frontend/src/views/settings/settings-pages.test.ts`.
-Миграций нет (`applied 98, pending 0`); health `{"status":"ok","database":"ok"}`.
-В бандле `crm7-test-web` — 16 отдельных чанков `Settings*`.
+`crm7-test` обновлён 04 декабря 2026 до `sha-5746793` (HEAD ветки
+`feature/stage-3.4.5-security-access-hardening`): `npm --prefix frontend run build`,
+затем `build_images.py --skip-build --push --server root@172.30.173.240:22 --tag sha-5746793`
+и `release_crm7.py --env test --tag sha-5746793 --server root@172.30.173.240:22`.
+По сравнению с `sha-8576b9a`: «Почта» получила адаптивную вёрстку, явные ошибки
+загрузки и уведомления; мобильная навигация — новый порядок меню, нижняя панель
+и бренд; добавлены фирменный знак «7», иконки PWA и правила их использования,
+заставка и лоадеры до первой отрисовки. «Мессенджеры» переделаны: карточки каналов,
+черновики и чип несохранённых изменений, замена `window.confirm` на модальное окно,
+вкладки MAX и Telegram с выпадающим меню в шапке (по одному боту на вкладку,
+`/settings/messengers/:channel`), подстановка HTTPS-адреса webhook. Исправлен
+бэкенд-баг: `AdminMessengerController` и `MessengerSettingsService` создавались
+с пустым `ChannelRegistry([])`, из-за чего проверка связи всегда отвечала
+`unknown_channel`; теперь используется `ChannelRegistry::default()`.
+Проверено перед выкаткой: `svelte-check` 0/0, 363 теста, сборка frontend, `php -l`
+изменённых файлов и регрессионный тест реестра провайдеров. Миграций нет
+(`applied 98, pending 0`); health `{"ok":true,"data":{"status":"ok","database":"ok"}}`.
+В контейнерах `crm7-test-php/web/cron` — образы `:sha-5746793`, в бандле web —
+чанки `SettingsMessengers-*`, в PHP-коде контейнера — `ChannelRegistry::default()`.
 Переменные `CRM_DEFAULT_*` на стенде не заданы — действуют встроенные дефолты (`шт`, `0.001`).
 Публичный вход `www.crm7.ru:21023` из локальной сети недоступен — собрать/выкатить
 можно через LAN-адрес `172.30.173.240` (alias `crm7-server`).
+
+03 декабря `sha-8576b9a` (предыдущая версия): выпадающие меню «Модулей», «Почты»
+и «Документов» перенесены в правую зону шапки; на ширине ≤480px подписи триггеров
+скрываются, остаётся компактная иконка. Кнопка «Обновить» в «Мессенджерах» тоже
+перенесена вправо. В `LegalDocumentsEditor` добавлен вызов `loadDocs()` при
+монтировании — страница «Документы» больше не висит на спиннере. «База данных»,
+«Обновления», «Журнал аудита» и «О программе» уже соответствовали правилу и не
+менялись. Обновлены исходные тесты `frontend/src/views/settings/settings-pages.test.ts`.
 
 Предыдущие обновления 03 декабря: `sha-4e35e8f` — `SettingsMail` загружает данные
 только активного раздела и кэширует уже открытые вкладки; невалидные под-адреса
