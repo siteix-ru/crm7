@@ -191,20 +191,6 @@
     {/if}
   {/snippet}
 
-  {#snippet actions()}
-    {#if db}
-      <Button
-        variant="ghost"
-        loading={busyAction === 'check'}
-        disabled={busyAction !== ''}
-        onclick={() => void checkDatabase()}
-      >
-        <Icon name="refresh" size={16} />
-        Проверить подключение
-      </Button>
-    {/if}
-  {/snippet}
-
   {#snippet primary()}
     {#if db}
       <Button
@@ -260,13 +246,26 @@
                 <p class="hint">Параметры, с которыми CRM7 обращается к базе данных</p>
               </div>
             </div>
-            <span
-              class="status-chip"
-              class:ok={connectionChip.tone === 'ok'}
-              class:warn={connectionChip.tone === 'warn'}
-              class:error={connectionChip.tone === 'error'}
-              class:idle={connectionChip.tone === 'idle'}>{connectionChip.text}</span
-            >
+            <div class="card-actions">
+              <span
+                class="status-chip"
+                class:ok={connectionChip.tone === 'ok'}
+                class:warn={connectionChip.tone === 'warn'}
+                class:error={connectionChip.tone === 'error'}
+                class:idle={connectionChip.tone === 'idle'}>{connectionChip.text}</span
+              >
+              <Button
+                size="sm"
+                variant="ghost"
+                title="Проверить текущие параметры подключения"
+                loading={busyAction === 'check'}
+                disabled={busyAction !== ''}
+                onclick={() => void checkDatabase()}
+              >
+                <Icon name="refresh" size={14} />
+                Проверить подключение
+              </Button>
+            </div>
           </div>
 
           <dl class="facts">
@@ -411,6 +410,14 @@
     justify-content: space-between;
     gap: var(--space-4);
     margin-bottom: var(--space-5);
+  }
+
+  .card-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--space-3);
   }
 
   .title {
@@ -598,6 +605,11 @@
     .card-head {
       flex-direction: column;
       align-items: flex-start;
+    }
+
+    .card-actions {
+      justify-content: flex-start;
+      width: 100%;
     }
 
     .facts,

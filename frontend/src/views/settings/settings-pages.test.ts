@@ -310,6 +310,13 @@ describe('SettingsDatabase visual feedback', () => {
     expect(database).toContain('checkResult.server');
   });
 
+  it('places the connection check beside the status inside the card', () => {
+    expect(database).toContain('class="card-actions"');
+    expect(database).not.toContain('{#snippet actions()}');
+    expect(database).toContain('title="Проверить текущие параметры подключения"');
+    expect(database).toContain('size="sm"');
+  });
+
   it('stacks facts and field groups on narrow screens', () => {
     expect(database).toContain('@media (max-width: 720px)');
     expect(database).toContain('.grid.two');
