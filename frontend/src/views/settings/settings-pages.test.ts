@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 const mail = readFileSync(new URL('./SettingsMail.svelte', import.meta.url), 'utf8');
 const modules = readFileSync(new URL('./SettingsModules.svelte', import.meta.url), 'utf8');
 const messengers = readFileSync(new URL('./SettingsMessengers.svelte', import.meta.url), 'utf8');
+const updates = readFileSync(new URL('./SettingsUpdates.svelte', import.meta.url), 'utf8');
 const editor = readFileSync(
   new URL('../../lib/components/settings/LegalDocumentsEditor.svelte', import.meta.url),
   'utf8'
@@ -222,5 +223,52 @@ describe('SettingsMessengers channel tabs', () => {
     expect(messengers).toMatch(
       /@media \(max-width: 480px\)[\s\S]*?\.page-menu :global\(\.trigger-label\) \{\s*display: none;/
     );
+  });
+});
+
+describe('SettingsUpdates feedback', () => {
+  it('separates load errors from action errors', () => {
+    expect(updates).toContain("let loadError = $state('');");
+    expect(updates).toContain("let actionError = $state('');");
+    expect(updates).toContain('role="alert"');
+    expect(updates).toContain('role="status" aria-live="polite"');
+  });
+
+  it('treats an empty API payload as an error', () => {
+    expect(updates).toContain('function requirePayload<T>');
+    expect(updates).toContain('bad_response');
+    expect(updates).toContain('Сервер вернул некорректный ответ при проверке обновлений');
+  });
+
+  it('confirms the update in a modal with the chain and warning', () => {
+    expect(updates).toContain('<Modal');
+    expect(updates).not.toContain('window.confirm');
+    expect(updates).toContain('Обновить CRM7?');
+    expect(updates).toContain('releaseChain.map((item) => item.version).join(\' → \')');
+  });
+
+  it('shows the release chain as a list of steps', () => {
+    expect(updates).toContain('<ol>');
+    expect(updates).toContain('{item.version}');
+    expect(updates).toContain('formatDate(item.released_at)');
+    expect(updates).toContain('item.commit');
+  });
+
+  it('distinguishes the installed environment from the interface build', () => {
+    expect(updates).toContain('Версия окружения');
+    expect(updates).toContain('CRM7_VERSION на сервере');
+    expect(updates).toContain('Сборка интерфейса');
+    expect(updates).toContain('APP_VERSION');
+  });
+
+  it('never reloads the page silently after success', () => {
+    expect(updates).not.toContain('setTimeout(() => window.location.reload()');
+    expect(updates).toContain('Перезагрузить страницу');
+  });
+
+  it('adapts long logs and facts to narrow screens', () => {
+    expect(updates).toContain('@media (max-width: 720px)');
+    expect(updates).toContain('overflow-wrap: anywhere');
+    expect(updates).toContain('.dialog-actions :global(button)');
   });
 });

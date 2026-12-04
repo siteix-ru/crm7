@@ -186,7 +186,6 @@ final class UpdateController extends ApiController
         $raw = curl_exec($handle);
         $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
         $error = curl_error($handle);
-        curl_close($handle);
 
         if (!is_string($raw) || $status !== 200) {
             throw new HttpException(
