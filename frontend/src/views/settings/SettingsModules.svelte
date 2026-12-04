@@ -190,13 +190,16 @@
     {#if modulesLoading && moduleItems.length === 0}
       <div class="center"><LogoLoader size={30} label="Загружаем данные…" /></div>
     {:else if moduleCode}
-      <ModuleSettings
-        module={activeModule!}
-        roles={roleItems}
-        canManage={canManageTech}
-        demo={appSettings.demoMode}
-        onsaved={onModulesSaved}
-      />
+      {#key moduleCode}
+        <ModuleSettings
+          module={activeModule!}
+          modules={moduleItems}
+          roles={roleItems}
+          canManage={canManageTech}
+          demo={appSettings.demoMode}
+          onsaved={onModulesSaved}
+        />
+      {/key}
     {:else}
       <div class="card">
         <p class="hint">Нет доступных модулей.</p>

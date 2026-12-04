@@ -151,6 +151,7 @@
         {#each visibleModules as module (module.code)}
           <ModuleSettings
             {module}
+            modules={modules}
             roles={moduleRoles}
             canManage={canManageRoles}
             demo={appSettings.demoMode}

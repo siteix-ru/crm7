@@ -27,12 +27,19 @@ describe('ModuleSettings', () => {
     expect(moduleSettings).not.toContain('moduleRoleOptions');
   });
 
-  it('tracks draft-baseline dirty state per card and saves per module', () => {
+  it('tracks draft-baseline dirty state per card', () => {
     expect(moduleSettings).toContain('const dirty = $derived(keyOf(draft) !== source)');
     expect(moduleSettings).toContain('async function save()');
-    expect(moduleSettings).toContain('await saveModules([draft])');
     expect(moduleSettings).toContain('function reset()');
-    expect(moduleSettings).not.toContain('saveModules(modules)');
+  });
+
+  it('sends the complete module list with the edited draft merged in', () => {
+    expect(moduleSettings).toContain('modules: ModuleItem[];');
+    expect(moduleSettings).toContain(
+      'modules.map((item) => (item.code === draft.code ? draft : item))'
+    );
+    expect(moduleSettings).toContain('await saveModules(payload)');
+    expect(moduleSettings).not.toContain('await saveModules([draft])');
   });
 
   it('keeps disabled module fields locked', () => {
@@ -47,6 +54,7 @@ describe('ModuleSettings', () => {
   it('is used by Admin.svelte for the modules tab', () => {
     expect(admin).toContain("import ModuleSettings from '../lib/components/settings/ModuleSettings.svelte'");
     expect(admin).toContain('<ModuleSettings');
+    expect(admin).toContain('modules={modules}');
     expect(admin).toContain('onsaved={(next) => onModuleSaved(next)}');
   });
 

@@ -93,6 +93,11 @@ describe('SettingsModules routing', () => {
     expect(modules).not.toContain('roles={[]}');
   });
 
+  it('passes the full module list into the form so role access can be saved', () => {
+    expect(modules).toContain('modules={moduleItems}');
+    expect(modules).toMatch(/\{#key moduleCode\}[\s\S]*?<ModuleSettings/);
+  });
+
   it('places the module picker in the right-side actions region', () => {
     expect(modules).toContain('{#snippet actions()}');
     expect(modules).not.toContain('{#snippet leading()}');

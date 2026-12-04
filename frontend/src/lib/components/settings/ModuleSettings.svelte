@@ -7,13 +7,15 @@
 
   interface Props {
     module: ModuleItem;
+    /** Полный список модулей — API сохраняет все модули одним запросом. */
+    modules: ModuleItem[];
     roles: ModuleRole[];
     canManage: boolean;
     demo: boolean;
     onsaved: (modules: ModuleItem[]) => void;
   }
 
-  let { module, roles, canManage, demo, onsaved }: Props = $props();
+  let { module, modules, roles, canManage, demo, onsaved }: Props = $props();
 
   // Черновик копируется из входящего модуля при смене модуля или после сохранения.
   // Начальные значения берём через функции, чтобы не захватывать проп напрямую.
@@ -139,7 +141,13 @@
     notice = '';
 
     try {
-      const data = await saveModules([draft]);
+      // POST /admin/modules пересчитывает права всех ролей, поэтому в запросе
+      // должны присутствовать все модули. Заменяем только редактируемый черновик —
+      // остальные модули отправляем как есть, иначе API вернёт 422.
+      const payload = modules.some((item) => item.code === draft.code)
+        ? modules.map((item) => (item.code === draft.code ? draft : item))
+        : [...modules, draft];
+      const data = await saveModules(payload);
       const saved = data.modules.find((item) => item.code === draft.code) ?? draft;
 
       draft = copyOf(saved);
