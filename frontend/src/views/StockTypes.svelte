@@ -178,20 +178,25 @@
   }
 
   .card {
+    min-width: 0;
+    max-width: 100%;
     padding: var(--space-2) var(--space-4);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     background: var(--surface);
   }
 
+  /* Никакого внутреннего скролла: таблица вписывается в страницу, скролл один — у документа. */
   .table-wrap {
-    overflow-x: auto;
+    min-width: 0;
+    overflow: visible;
   }
 
   table {
     width: 100%;
-    min-width: 720px;
+    min-width: 0;
     border-collapse: collapse;
+    table-layout: fixed;
   }
 
   th {
@@ -201,22 +206,28 @@
     font-size: var(--font-xs);
     font-weight: 500;
     text-align: left;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
-  th.count-head {
-    width: 100px;
-  }
-
-  th.state-head {
+  th:nth-child(2) {
     width: 120px;
   }
 
+  th.count-head {
+    width: 90px;
+  }
+
+  th.state-head {
+    width: 110px;
+  }
+
   td {
+    min-width: 0;
     padding: 10px 12px;
     border-bottom: 1px solid var(--border);
     font-size: var(--font-md);
     vertical-align: middle;
+    overflow-wrap: anywhere;
   }
 
   tbody tr:last-child td {
@@ -253,22 +264,24 @@
   }
 
   code {
+    display: inline-block;
+    max-width: 100%;
     padding: 2px 6px;
     border-radius: var(--radius-xs);
     background: var(--bg);
     color: var(--text-description);
     font-size: var(--font-xs);
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .count {
     color: var(--text-description);
-    white-space: nowrap;
   }
 
   .state {
     color: var(--text-description);
     font-size: var(--font-sm);
-    white-space: nowrap;
   }
 
   .state.on {
