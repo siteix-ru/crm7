@@ -25,9 +25,6 @@
   });
 
   const pageBadgeId = $derived(settingsBadgeId('docs', selectedDoc?.code ?? routeSub));
-  const description = $derived(
-    selectedDoc ? `${selectedDoc.title} · код ${selectedDoc.code}` : 'Редактор юридических документов'
-  );
 
   const docMenuItems = $derived(
     docs.map((document) => ({
@@ -82,13 +79,7 @@
   }
 </script>
 
-<SettingsShell title="Документы" {description} actionsLabel="Документы">
-  {#snippet meta()}
-    {#if selectedDoc}
-      <span class="chip">Документ {docs.indexOf(selectedDoc) + 1} из {docs.length}</span>
-    {/if}
-  {/snippet}
-
+<SettingsShell title="Документы" actionsLabel="Документы">
   {#snippet actions()}
     {#if canManageSettings && docs.length > 1}
       <div class="page-menu">
@@ -146,18 +137,6 @@
     color: var(--text-description);
     font-size: 12px;
     line-height: 1.5;
-  }
-
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    padding: 2px 10px;
-    border-radius: var(--radius-pill);
-    background: var(--fill-tertiary);
-    color: var(--text-description);
-    font-size: 12px;
-    white-space: nowrap;
   }
 
   .center {

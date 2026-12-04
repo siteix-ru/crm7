@@ -334,6 +334,13 @@ describe('SettingsDocs document picker', () => {
     expect(docsPage).toContain('menuAlign="end"');
   });
 
+  it('keeps the header free of document hints', () => {
+    expect(docsPage).not.toContain('{#snippet meta()}');
+    expect(docsPage).not.toContain('код ${selectedDoc.code}');
+    expect(docsPage).not.toContain('Документ {docs.indexOf(selectedDoc) + 1} из');
+    expect(docsPage).not.toContain('{description}');
+  });
+
   it('reflects the selected document in the URL and page badge', () => {
     expect(docsPage).toContain('router.navigate(`/settings/docs/${encodeURIComponent(document.code)}`)');
     expect(docsPage).toContain("settingsBadgeId('docs', selectedDoc?.code ?? routeSub)");
