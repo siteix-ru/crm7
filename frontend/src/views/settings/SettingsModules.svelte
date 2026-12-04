@@ -12,6 +12,7 @@
   import ModuleSettings from '../../lib/components/settings/ModuleSettings.svelte';
 
   let moduleItems = $state<ModuleItem[]>([]);
+  let roleItems = $state<ModuleRole[]>([]);
   let modulesLoading = $state(false);
   let modulesError = $state('');
 
@@ -106,6 +107,7 @@
     try {
       const data = await listModules();
       moduleItems = data.modules;
+      roleItems = data.roles;
     } catch (cause) {
       modulesError = cause instanceof ApiError ? cause.message : 'Не удалось загрузить модули';
     } finally {
@@ -190,7 +192,7 @@
     {:else if moduleCode}
       <ModuleSettings
         module={activeModule!}
-        roles={[]}
+        roles={roleItems}
         canManage={canManageTech}
         demo={appSettings.demoMode}
         onsaved={onModulesSaved}

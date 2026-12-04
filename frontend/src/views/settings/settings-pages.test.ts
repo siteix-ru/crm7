@@ -86,6 +86,13 @@ describe('SettingsModules routing', () => {
     expect(modules).toContain('if (modulesLoading || moduleItems.length === 0)');
   });
 
+  it('passes roles from the modules API into the settings form', () => {
+    expect(modules).toContain('let roleItems = $state<ModuleRole[]>([]);');
+    expect(modules).toContain('roleItems = data.roles;');
+    expect(modules).toContain('roles={roleItems}');
+    expect(modules).not.toContain('roles={[]}');
+  });
+
   it('places the module picker in the right-side actions region', () => {
     expect(modules).toContain('{#snippet actions()}');
     expect(modules).not.toContain('{#snippet leading()}');
