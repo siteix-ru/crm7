@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import palette from './CommandPalette.svelte?raw';
-import store from '../../stores/command-palette.svelte.ts?raw';
-import shell from './AppShell.svelte?raw';
-import rail from './AppRail.svelte?raw';
-import quick from './QuickActions.svelte?raw';
+import paletteRaw from './CommandPalette.svelte?raw';
+import storeRaw from '../../stores/command-palette.svelte.ts?raw';
+import shellRaw from './AppShell.svelte?raw';
+import railRaw from './AppRail.svelte?raw';
+import quickRaw from './QuickActions.svelte?raw';
+
+const lf = (value: string): string => value.replace(/\r\n/g, '\n');
+const palette = lf(paletteRaw);
+const store = lf(storeRaw);
+const shell = lf(shellRaw);
+const rail = lf(railRaw);
+const quick = lf(quickRaw);
 
 describe('Phase 3 Command Palette contract', () => {
   it('opens with Ctrl+K and Cmd+K through one store instance', () => {

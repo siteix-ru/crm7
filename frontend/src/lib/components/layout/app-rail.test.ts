@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import rail from './AppRail.svelte?raw';
-import shell from './AppShell.svelte?raw';
-import store from '../../stores/app-settings.svelte.ts?raw';
-import icons from '../ui/Icon.svelte?raw';
-import logo from '../ui/Logo.svelte?raw';
+import railRaw from './AppRail.svelte?raw';
+import shellRaw from './AppShell.svelte?raw';
+import storeRaw from '../../stores/app-settings.svelte.ts?raw';
+import iconsRaw from '../ui/Icon.svelte?raw';
+import logoRaw from '../ui/Logo.svelte?raw';
+
+const lf = (value: string): string => value.replace(/\r\n/g, '\n');
+const rail = lf(railRaw);
+const shell = lf(shellRaw);
+const store = lf(storeRaw);
+const icons = lf(iconsRaw);
+const logo = lf(logoRaw);
 
 describe('Navigation 2.0 Phase 2A tree rail', () => {
   it('renders the rail from visibleNav, not from a second frontend list', () => {

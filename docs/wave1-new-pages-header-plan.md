@@ -1,3 +1,5 @@
+> Исторический документ: описывает этап 1.x. Актуальная информация по релизу 2.0.0 — в [RELEASE-2.0.md](RELEASE-2.0.md).
+
 # Волна 1: CLI-NEW, STAFF-NEW, STAFF-SUBST-NEW, REQ-NEW — шапка на `PageToolbar` + `ToolbarMenu`
 
 Дата: 2026-12-02. Статус: **реализовано**.
