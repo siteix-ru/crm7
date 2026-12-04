@@ -6,6 +6,7 @@ const mail = readFileSync(new URL('./SettingsMail.svelte', import.meta.url), 'ut
 const modules = readFileSync(new URL('./SettingsModules.svelte', import.meta.url), 'utf8');
 const messengers = readFileSync(new URL('./SettingsMessengers.svelte', import.meta.url), 'utf8');
 const updates = readFileSync(new URL('./SettingsUpdates.svelte', import.meta.url), 'utf8');
+const database = readFileSync(new URL('./SettingsDatabase.svelte', import.meta.url), 'utf8');
 const editor = readFileSync(
   new URL('../../lib/components/settings/LegalDocumentsEditor.svelte', import.meta.url),
   'utf8'
@@ -270,5 +271,48 @@ describe('SettingsUpdates feedback', () => {
     expect(updates).toContain('@media (max-width: 720px)');
     expect(updates).toContain('overflow-wrap: anywhere');
     expect(updates).toContain('.dialog-actions :global(button)');
+  });
+});
+
+describe('SettingsDatabase visual feedback', () => {
+  it('keeps load and action errors separate from the form', () => {
+    expect(database).toContain("let loadError = $state('');");
+    expect(database).toContain("let actionError = $state('');");
+    expect(database).toContain('role="alert"');
+    expect(database).toContain('role="status" aria-live="polite"');
+  });
+
+  it('edits a draft instead of mutating loaded settings', () => {
+    expect(database).toContain('let draft = $state<DatabaseDraft>');
+    expect(database).toContain('function fillDraft(');
+    expect(database).not.toContain('bind:value={db.host}');
+    expect(database).not.toContain('bind:value={db.database}');
+  });
+
+  it('marks unsaved changes and disables save when there is nothing to save', () => {
+    expect(database).toContain('const isDirty = $derived.by(');
+    expect(database).toContain('Несохранённые изменения');
+    expect(database).toContain('disabled={busyAction !== \'\' || !isDirty}');
+  });
+
+  it('groups connection fields and shows configuration facts', () => {
+    expect(database).toContain('<h3>Адрес сервера</h3>');
+    expect(database).toContain('<h3>Учётные данные</h3>');
+    expect(database).toContain('<dl class="facts">');
+    expect(database).toContain('Источник настроек');
+    expect(database).toContain('Файл конфигурации');
+  });
+
+  it('shows a separate result card after a successful connection test', () => {
+    expect(database).toContain('let checkResult = $state<');
+    expect(database).toContain('Подключение установлено');
+    expect(database).toContain('Проверка подключения');
+    expect(database).toContain('checkResult.server');
+  });
+
+  it('stacks facts and field groups on narrow screens', () => {
+    expect(database).toContain('@media (max-width: 720px)');
+    expect(database).toContain('.grid.two');
+    expect(database).toContain('grid-template-columns: 1fr');
   });
 });
