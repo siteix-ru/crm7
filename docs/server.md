@@ -62,6 +62,32 @@ ssh crm7-server "cd /srv/projects/crm7-test && docker compose logs --tail=100 ph
 | crm7 | `siteix-ru/crm7` (`master`) | `C:\AI_Proects\crm7` |
 | GlowCRM | `siteix-ru/glowcrm` | `C:\AI_Proects\GlowCRM` |
 
+## Витрина crm7.ru
+
+`crm7.ru` и `www.crm7.ru` — отдельный статический сайт, не входящий в
+репозиторий `siteix-ru/crm7`. Контейнер `crm7-site-web` работает из образа
+`ghcr.io/siteix-ru/crm7-site:${CRM7_SITE_VERSION}` (сейчас `1.0.6`), каталог
+проекта — `/srv/projects/crm7-site`.
+
+Собранная витрина и Dockerfile лежат на сервере в `/srv/build/crm7-site`
+(`dist/`, `server/server.py`, `Dockerfile`). Исходников Astro на хосте нет:
+`dist/` — это готовый HTML/CSS/JS. Поэтому правки делаются в `dist/`, затем
+образ пересобирается и публикуется:
+
+```powershell
+# 1. обновить /srv/build/crm7-site/dist
+ssh crm7-server "cd /srv/build/crm7-site && docker build -t ghcr.io/siteix-ru/crm7-site:1.0.6 ."
+ssh crm7-server "docker push ghcr.io/siteix-ru/crm7-site:1.0.6"
+
+# 2. поднять версию и перезапустить
+ssh crm7-server "cd /srv/projects/crm7-site && sed -i 's/^CRM7_SITE_VERSION=.*/CRM7_SITE_VERSION=1.0.6/' .env && docker compose pull && docker compose up -d"
+```
+
+Перед правкой `.env` делается резервная копия `.env.bak-YYYYMMDD_HHMMSS`.
+Версия `1.0.6` (05.12.2026) обновила витрину под CRM7 2.0: новый hero и
+скриншоты интерфейса 2.0, блок «Что нового в 2.0», упоминание MAX/Telegram,
+партий и единиц измерения, ссылки на релиз `v2.0.0`.
+
 ## Версии стендов crm7 (на 05 декабря 2026)
 
 | Стенд | `CRM7_VERSION` в `.env` | Образ в контейнерах |
